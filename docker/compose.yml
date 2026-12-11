@@ -1,0 +1,71 @@
+# PostgreSQL servers for development and integration tests. Ports bind to loopback only and the
+# credentials are throwaway, so never expose these containers beyond this machine.
+#
+#   docker compose -f docker/compose.yml up -d --wait     # all servers
+#   docker compose -f docker/compose.yml up -d --wait pg17 # a single one
+#
+#   pg17   127.0.0.1:5417   postgres / postgres
+#   pg18   127.0.0.1:5418   postgres / postgres
+#   pg19   127.0.0.1:5419   postgres / postgres
+#   pgssl  127.0.0.1:5420   PG 19 that only accepts TLS; CA in docker/certs/ca.crt, client cert user: certuser
+name: pgadminweb
+
+x-postgres: &postgres
+    environment:
+        POSTGRES_PASSWORD: postgres
+    volumes:
+        - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+        test: ['CMD-SHELL', 'pg_isready -U postgres']
+        interval: 3s
+        timeout: 3s
+        retries: 30
+
+services:
+    pg17:
+        <<: *postgres
+        image: postgres:17-alpine
+        ports: ['127.0.0.1:5417:5432']
+
+    pg18:
+        <<: *postgres
+        image: postgres:18-alpine
+        ports: ['127.0.0.1:5418:5432']
+
+    pg19:
+        <<: *postgres
+        image: postgres:19-alpine
+        ports: ['127.0.0.1:5419:5432']
+
+    certs:
+        image: alpine/openssl
+        entrypoint: ['/bin/sh', '/certs-gen.sh']
+        volumes:
+            - ./certs:/certs
+            - ./certs-gen.sh:/certs-gen.sh:ro
+
+    pgssl:
+        <<: *postgres
+        image: postgres:19-alpine
+        depends_on:
+            certs:
+                condition: service_completed_successfully
+        environment:
+            POSTGRES_PASSWORD: postgres
+            PGSSL_ONLY: '1'
+        entrypoint: ['/bin/sh', '/pgssl-entrypoint.sh']
+        command:
+            - postgres
+            - -c
+            - ssl=on
+            - -c
+            - ssl_cert_file=/etc/pgssl/server.crt
+            - -c
+            - ssl_key_file=/etc/pgssl/server.key
+            - -c
+            - ssl_ca_file=/etc/pgssl/ca.crt
+        ports: ['127.0.0.1:5420:5432']
+        volumes:
+            - ./init:/docker-entrypoint-initdb.d:ro
+            - ./certs:/certs:ro
+            - ./pgssl-entrypoint.sh:/pgssl-entrypoint.sh:ro

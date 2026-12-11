@@ -1,0 +1,114 @@
+//! What the server-level handlers share when PostgreSQL refuses a statement.
+
+use laravel::validation::InvalidInput;
+use pg_engine::{DbError, Error};
+
+/// A blank text field is "not given", and the form's own spaces around a name are not part of it.
+pub fn filled(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+/// The server's refusal, in Spanish where the cause is common, with its own words after.
+fn explain(db: &DbError) -> String {
+    let headline = match db.code.as_str() {
+        "42501" => Some("No tienes permiso para hacer esto en PostgreSQL."),
+        "42P04" => Some("Ya existe una base de datos con ese nombre."),
+        "42710" | "42P07" => Some("Ya existe un objeto con ese nombre."),
+        "55006" => {
+            Some("La base de datos tiene sesiones conectadas. Pídeles que salgan o desconecta a los demás usuarios.")
+        }
+        "2BP01" => Some("No se puede eliminar porque otros objetos dependen de él."),
+        "3D000" => Some("La base de datos no existe."),
+        "0A000" => Some("PostgreSQL no admite esta operación."),
+        "22023" => Some("PostgreSQL no acepta ese valor."),
+        _ => None,
+    };
+
+    let mut parts = Vec::new();
+
+    if let Some(headline) = headline {
+        parts.push(headline.to_owned());
+    }
+
+    parts.push(if headline.is_some() {
+        format!("PostgreSQL dice: {}.", db.message.trim_end_matches('.'))
+    } else {
+        db.message.clone()
+    });
+
+    if let Some(detail) = &db.detail {
+        parts.push(format!("Detalle: {detail}"));
+    }
+
+    if let Some(hint) = &db.hint {
+        parts.push(format!("Sugerencia: {hint}"));
+    }
+
+    parts.join(" ")
+}
+
+/// A statement PostgreSQL refused, shown on the form where the person can correct it. A failure that isn't
+/// the statement's fault, such as a lost connection, stays an error.
+pub fn refused(error: Error, field: &str) -> laravel::Error {
+    let message = match &error {
+        Error::Db(db) => explain(db),
+        Error::Invalid(message) => format!("Valor no válido: {message}."),
+        _ => return error.into(),
+    };
+    let mut errors = InvalidInput::new();
+
+    errors.add(field, message);
+
+    errors.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db(code: &str, message: &str) -> DbError {
+        DbError {
+            message: message.to_owned(),
+            code: code.to_owned(),
+            detail: None,
+            hint: None,
+            position: None,
+        }
+    }
+
+    #[test]
+    fn blank_fields_are_not_given() {
+        assert_eq!(filled(&None), None);
+        assert_eq!(filled(&Some("  ".to_owned())), None);
+        assert_eq!(filled(&Some(" app ".to_owned())), Some("app".to_owned()));
+    }
+
+    #[test]
+    fn known_causes_get_a_spanish_headline_and_the_servers_words() {
+        let text = explain(&db("42P04", "database \"x\" already exists"));
+
+        assert!(
+            text.starts_with("Ya existe una base de datos con ese nombre."),
+            "{text}"
+        );
+        assert!(text.contains("database \"x\" already exists"), "{text}");
+    }
+
+    #[test]
+    fn unknown_causes_keep_the_servers_message_with_detail_and_hint() {
+        let error = DbError {
+            detail: Some("1 other session".to_owned()),
+            hint: Some("use template0".to_owned()),
+            ..db("XX000", "boom")
+        };
+
+        assert_eq!(
+            explain(&error),
+            "boom Detalle: 1 other session Sugerencia: use template0"
+        );
+    }
+}

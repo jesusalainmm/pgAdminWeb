@@ -1,0 +1,116 @@
+name: CI
+
+on:
+    push:
+        branches: [main, master, 0.x]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    rust:
+        name: Rust
+        runs-on: ubuntu-latest
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: rustfmt, clippy
+
+            - name: Check formatting
+              run: cargo fmt --all --check
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  cache-on-failure: true
+
+            - name: Lint
+              run: cargo clippy --workspace --all-targets -- -D warnings
+
+            # Unit tests only: the integration tests need PostgreSQL servers, which the next jobs provide.
+            - name: Test
+              run: cargo test --workspace --lib
+
+    # The engine and the web app against each supported server version, from the same compose file used locally
+    # (it creates the roles and databases the tests expect). The tests read PGWEB_TEST_PG_URL.
+    postgres:
+        name: PostgreSQL ${{ matrix.pg }}
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                pg: [17, 18, 19]
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            PGWEB_TEST_PG_URL: postgres://postgres:postgres@127.0.0.1:54${{ matrix.pg }}/postgres
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Start PostgreSQL ${{ matrix.pg }}
+              run: docker compose -f docker/compose.yml up -d --wait pg${{ matrix.pg }}
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: pg${{ matrix.pg }}
+                  cache-on-failure: true
+
+            - name: Test
+              run: cargo test --workspace
+
+    # The TLS modes against a server that only accepts TLS, with the test CA and a client certificate.
+    tls:
+        name: TLS
+        runs-on: ubuntu-latest
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Start the TLS-only server
+              run: docker compose -f docker/compose.yml up -d --wait pgssl
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: tls
+                  cache-on-failure: true
+
+            - name: Test TLS
+              run: cargo test -p pg_engine --test ssl -- --ignored
+
+    frontend:
+        name: Frontend
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Typecheck
+              run: npm run types:check
+
+            - name: Lint and format
+              run: npm run check
+
+            - name: Build assets
+              run: npm run build

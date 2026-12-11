@@ -1,0 +1,23 @@
+[package]
+name = "pg_engine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+postgres-protocol = "0.6.13"
+deadpool = { version = "0.13.1", default-features = false, features = ["managed", "rt_tokio_1"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "time", "net", "sync", "macros"] }
+tokio-postgres = "0.7.19"
+tokio-postgres-rustls = "0.14.0"
+tracing = "0.1.44"
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time"] }

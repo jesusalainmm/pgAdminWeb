@@ -1,0 +1,42 @@
+@import 'tailwindcss';
+
+@source '../js';
+
+@source not '../../src';
+@source not '../../storage';
+@source not '../../target';
+
+/* The `dark` class on <html> is set before the first paint by the script in app.html and by lib/appearance.ts. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    /* System fonts: a database tool shouldn't call a font CDN, and the page works offline. */
+    --font-sans:
+        ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji';
+    --font-mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+
+@layer base {
+    html {
+        color-scheme: light;
+    }
+
+    html.dark {
+        color-scheme: dark;
+    }
+
+    body {
+        @apply bg-gray-50 text-gray-900 antialiased dark:bg-gray-900 dark:text-gray-100;
+    }
+
+    /* A touch target of at least 40px on screens where the pointer is a finger. */
+    @media (pointer: coarse) {
+        button,
+        [role='button'],
+        [role='tab'],
+        [role='menuitem'] {
+            min-height: 2.5rem;
+        }
+    }
+}

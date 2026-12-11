@@ -1,0 +1,93 @@
+use laravel::config::Section;
+
+/// Settings of PostgreAdmin itself, not of the PostgreSQL servers it manages.
+#[derive(Debug, Clone, Section)]
+pub struct Pgweb {
+    /// Host the login form offers and the only one it accepts unless `PGWEB_ALLOWED_LOGIN_HOSTS` says more.
+    #[env("PGWEB_DEFAULT_HOST", default = "127.0.0.1")]
+    pub default_host: String,
+
+    #[env("PGWEB_DEFAULT_PORT", default = 5432)]
+    pub default_port: u16,
+
+    /// Hosts a user may log in to, as names, `*.example.com` suffixes or `*` for any. Empty means the default host only.
+    #[env("PGWEB_ALLOWED_LOGIN_HOSTS", separator = ",")]
+    pub allowed_login_hosts: Vec<String>,
+
+    /// Hosts a root user may save as connection profiles, in the login list's format. Empty means any host.
+    #[env("PGWEB_ALLOWED_PROFILE_HOSTS", separator = ",")]
+    pub allowed_profile_hosts: Vec<String>,
+
+    /// Roles that count as root besides superusers, for managed services without one (such as `rds_superuser`).
+    #[env("PGWEB_ROOT_ROLES", separator = ",")]
+    pub root_roles: Vec<String>,
+
+    /// Minutes without requests before a server connection is closed.
+    #[env("PGWEB_IDLE_MINUTES", default = 30)]
+    pub idle_minutes: u64,
+}
+
+impl Pgweb {
+    pub fn login_host_allowed(&self, host: &str) -> bool {
+        if self.allowed_login_hosts.iter().all(|pattern| pattern.trim().is_empty()) {
+            return host.eq_ignore_ascii_case(&self.default_host);
+        }
+
+        host_matches(&self.allowed_login_hosts, host)
+    }
+
+    pub fn profile_host_allowed(&self, host: &str) -> bool {
+        self.allowed_profile_hosts
+            .iter()
+            .all(|pattern| pattern.trim().is_empty())
+            || host_matches(&self.allowed_profile_hosts, host)
+    }
+}
+
+fn host_matches(patterns: &[String], host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+
+    patterns
+        .iter()
+        .map(|pattern| pattern.trim().to_ascii_lowercase())
+        .any(|pattern| match pattern.strip_prefix("*.") {
+            Some(suffix) => host.len() > suffix.len() + 1 && host.ends_with(&format!(".{suffix}")),
+            None => pattern == "*" || pattern == host,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(login: &[&str]) -> Pgweb {
+        Pgweb {
+            default_host: "127.0.0.1".into(),
+            default_port: 5432,
+            allowed_login_hosts: login.iter().map(|host| host.to_string()).collect(),
+            allowed_profile_hosts: vec![],
+            root_roles: vec![],
+            idle_minutes: 30,
+        }
+    }
+
+    #[test]
+    fn without_a_list_only_the_default_host_is_allowed() {
+        let config = config(&[]);
+
+        assert!(config.login_host_allowed("127.0.0.1"));
+        assert!(!config.login_host_allowed("db.internal"));
+    }
+
+    #[test]
+    fn lists_match_names_suffixes_and_wildcards() {
+        let config = config(&["localhost", "*.example.com"]);
+
+        assert!(config.login_host_allowed("LOCALHOST"));
+        assert!(config.login_host_allowed("db.example.com"));
+        assert!(!config.login_host_allowed("example.com"));
+        assert!(!config.login_host_allowed("evilexample.com"));
+        assert!(!config.login_host_allowed("127.0.0.1"));
+        assert!(self::config(&["*"]).login_host_allowed("anything"));
+    }
+}
