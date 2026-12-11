@@ -4,7 +4,8 @@ use std::cell::RefCell;
 
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use serde_json::json;
+use pg_engine::{Client, ConnectionParams, connect};
+use serde_json::{Value, json};
 
 pub fn port() -> String {
     std::env::var("PGWEB_TEST_PG_URL")
@@ -56,4 +57,67 @@ pub fn profile_form(name: &str, port: &str) -> serde_json::Value {
         "ssl_mode": "prefer",
         "connect_timeout": 5,
     })
+}
+
+pub fn params(user: &str, password: &str) -> ConnectionParams {
+    ConnectionParams::new("127.0.0.1", port().parse().unwrap(), user, password)
+}
+
+pub async fn admin() -> Client {
+    connect(&params("postgres", "postgres"))
+        .await
+        .expect("start the servers with docker compose -f docker/compose.yml up -d --wait")
+}
+
+pub async fn exists(client: &Client, database: &str) -> bool {
+    client
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)",
+            &[&database],
+        )
+        .await
+        .unwrap()
+        .get(0)
+}
+
+/// A form submission from `page`: a refusal sends the browser back there with the errors, a success to wherever the handler says.
+pub async fn post(app: &Application, session: &TestResponse, path: &str, page: &str, body: Value) -> TestResponse {
+    app.post(path)
+        .with_cookies_from(session)
+        .from(page)
+        .json(body)
+        .header("x-inertia", "true")
+        .header("accept", "text/html, application/xhtml+xml")
+        .await
+}
+
+pub async fn put(app: &Application, session: &TestResponse, path: &str, page: &str, body: Value) -> TestResponse {
+    app.put(path)
+        .with_cookies_from(session)
+        .from(page)
+        .json(body)
+        .header("x-inertia", "true")
+        .header("accept", "text/html, application/xhtml+xml")
+        .await
+}
+
+pub async fn delete(app: &Application, session: &TestResponse, path: &str, page: &str, body: Value) -> TestResponse {
+    app.delete(path)
+        .with_cookies_from(session)
+        .from(page)
+        .json(body)
+        .header("x-inertia", "true")
+        .header("accept", "text/html, application/xhtml+xml")
+        .await
+}
+
+pub fn value_of(response: &TestResponse, prop: &str) -> Value {
+    let found = std::cell::RefCell::new(Value::Null);
+
+    response.assert_inertia().satisfies(prop, |value: Value| {
+        *found.borrow_mut() = value;
+        true
+    });
+
+    found.into_inner()
 }

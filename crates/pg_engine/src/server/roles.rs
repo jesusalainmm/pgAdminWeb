@@ -62,6 +62,19 @@ const MEMBERSHIPS_SQL: &str = "
      ORDER BY 1, 2";
 
 /// Every role. `pg_roles` rather than `pg_authid`, which only superusers can read.
+/// The names of the roles an object can be given to or privileges granted to, without the `pg_*` ones.
+pub async fn names(client: &Client) -> Result<Vec<String>> {
+    Ok(client
+        .query(
+            "SELECT rolname::text FROM pg_catalog.pg_roles WHERE rolname NOT LIKE 'pg\\_%' ORDER BY 1",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|row| row.get(0))
+        .collect())
+}
+
 pub async fn list(client: &Client) -> Result<Vec<RoleEntry>> {
     let mut roles: Vec<RoleEntry> = client
         .query(LIST_SQL, &[])

@@ -129,6 +129,59 @@ export interface RelationInfo {
     comment: string | null;
 }
 
+export interface SchemaDetail {
+    name: string;
+    owner: string;
+    /** `pg_catalog`, `information_schema` and the `pg_*` ones: they can't be renamed or dropped. */
+    system: boolean;
+    comment: string | null;
+    tables: number;
+    views: number;
+    sequences: number;
+    size: number;
+    canUse: boolean;
+    canCreate: boolean;
+}
+
+export interface RelationEntry {
+    name: string;
+    kind: Kind;
+    owner: string;
+    estimatedRows: number | null;
+    size: number | null;
+    comment: string | null;
+    partitionOf: string | null;
+}
+
+export interface RelationPage {
+    items: RelationEntry[];
+    total: number;
+}
+
+export interface RelationQuery {
+    kind: Kind | null;
+    filter: string | null;
+    page: number;
+    pageSize: number;
+}
+
+export interface Grant {
+    privilege: string;
+    grantOption: boolean;
+}
+
+export interface PrivilegeEntry {
+    /** A role name, or `public` for every role. */
+    grantee: string;
+    grants: Grant[];
+}
+
+export interface Privileges {
+    owner: string;
+    applicable: string[];
+    entries: PrivilegeEntry[];
+}
+
 export interface DatabaseEntry {
     name: string;
     owner: string;

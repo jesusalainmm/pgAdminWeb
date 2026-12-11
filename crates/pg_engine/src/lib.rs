@@ -2,10 +2,14 @@
 
 pub mod catalog;
 mod connect;
+pub mod ddl;
 mod error;
 mod params;
+pub mod privileges;
 mod quoting;
 mod registry;
+pub mod relations;
+pub mod schemas;
 mod secret;
 pub mod server;
 mod tls;

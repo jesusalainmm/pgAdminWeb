@@ -12,12 +12,32 @@ pub fn filled(value: &Option<String>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// What a person types to confirm acting on `names`: the name itself when it is one, `word` when there are several.
+pub fn confirmation<'a>(names: &'a [String], word: &'a str) -> &'a str {
+    match names {
+        [only] => only,
+        _ => word,
+    }
+}
+
 /// The server's refusal, in Spanish where the cause is common, with its own words after.
 fn explain(db: &DbError) -> String {
+    // Ours, not the server's: `privileges::apply` found the grant untouched. Its words are English filler.
+    if db.code == "01007" {
+        return "No se cambiaron todos los privilegios: solo el propietario, un superusuario o un rol con la opción \
+                de conceder puede modificarlos."
+            .to_owned();
+    }
+
     let headline = match db.code.as_str() {
         "42501" => Some("No tienes permiso para hacer esto en PostgreSQL."),
         "42P04" => Some("Ya existe una base de datos con ese nombre."),
         "42710" | "42P07" => Some("Ya existe un objeto con ese nombre."),
+        "42P06" => Some("Ya existe un esquema con ese nombre."),
+        "3F000" => Some("El esquema no existe."),
+        "42P01" => Some("La tabla o vista no existe."),
+        "42704" => Some("PostgreSQL no encuentra uno de los objetos indicados."),
+        "42809" => Some("El objeto no es del tipo que esperaba la operación."),
         "55006" => {
             Some("La base de datos tiene sesiones conectadas. Pídeles que salgan o desconecta a los demás usuarios.")
         }
@@ -78,6 +98,16 @@ mod tests {
             hint: None,
             position: None,
         }
+    }
+
+    #[test]
+    fn one_object_is_confirmed_by_its_name_and_several_by_a_word() {
+        let one = vec!["orders".to_owned()];
+        let two = vec!["a".to_owned(), "b".to_owned()];
+
+        assert_eq!(confirmation(&one, "vaciar"), "orders");
+        assert_eq!(confirmation(&two, "vaciar"), "vaciar");
+        assert_eq!(confirmation(&[], "vaciar"), "vaciar");
     }
 
     #[test]

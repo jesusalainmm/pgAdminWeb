@@ -3,80 +3,16 @@
 
 mod common;
 
-use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use pg_engine::connect;
 use pg_engine::server::{roles, settings};
-use pg_engine::{Client, ConnectionParams, connect};
 use serde_json::{Value, json};
 
-use common::{port, sign_in};
-
-fn params(user: &str, password: &str) -> ConnectionParams {
-    ConnectionParams::new("127.0.0.1", port().parse().unwrap(), user, password)
-}
-
-async fn admin() -> Client {
-    connect(&params("postgres", "postgres"))
-        .await
-        .expect("start the servers with docker compose -f docker/compose.yml up -d --wait")
-}
+use common::{admin, delete, exists, params, post, put, sign_in, value_of};
 
 /// A name that belongs to one test of one run.
 fn name(test: &str) -> String {
     format!("pgweb_web_{test}_{}", std::process::id())
-}
-
-async fn exists(client: &Client, database: &str) -> bool {
-    client
-        .query_one(
-            "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)",
-            &[&database],
-        )
-        .await
-        .unwrap()
-        .get(0)
-}
-
-/// A form submission from `page`: a refusal sends the browser back there with the errors, a success to wherever the handler says.
-async fn post(app: &Application, session: &TestResponse, path: &str, page: &str, body: Value) -> TestResponse {
-    app.post(path)
-        .with_cookies_from(session)
-        .from(page)
-        .json(body)
-        .header("x-inertia", "true")
-        .header("accept", "text/html, application/xhtml+xml")
-        .await
-}
-
-async fn put(app: &Application, session: &TestResponse, path: &str, page: &str, body: Value) -> TestResponse {
-    app.put(path)
-        .with_cookies_from(session)
-        .from(page)
-        .json(body)
-        .header("x-inertia", "true")
-        .header("accept", "text/html, application/xhtml+xml")
-        .await
-}
-
-async fn delete(app: &Application, session: &TestResponse, path: &str, page: &str, body: Value) -> TestResponse {
-    app.delete(path)
-        .with_cookies_from(session)
-        .from(page)
-        .json(body)
-        .header("x-inertia", "true")
-        .header("accept", "text/html, application/xhtml+xml")
-        .await
-}
-
-fn value_of(response: &TestResponse, prop: &str) -> Value {
-    let found = std::cell::RefCell::new(Value::Null);
-
-    response.assert_inertia().satisfies(prop, |value: Value| {
-        *found.borrow_mut() = value;
-        true
-    });
-
-    found.into_inner()
 }
 
 #[laravel::test]

@@ -17,6 +17,7 @@ default-members = [".", "crates/pg_engine"]
 [dependencies]
 laravel-rust = { version = "0.3", features = ["database-sqlite"] }
 mimalloc = "0.1"
+percent-encoding = "2"
 pg_engine = { path = "crates/pg_engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

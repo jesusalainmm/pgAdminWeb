@@ -249,6 +249,51 @@ pub async fn remove(client: &Client, name: &str, force: bool) -> Result<()> {
     Ok(())
 }
 
+/// One database of the server, or `None` if there is none with that name.
+pub async fn get(client: &Client, name: &str) -> Result<Option<DatabaseEntry>> {
+    Ok(list(client).await?.into_iter().find(|entry| entry.name == name))
+}
+
+/// `ALTER DATABASE ... RENAME` can't run from a session that is connected to the database, and the server refuses
+/// while anybody else is (`55006`). So it has to be sent from another database, with the pool of this one closed.
+pub async fn rename(client: &Client, name: &str, new_name: &str) -> Result<()> {
+    client
+        .batch_execute(&format!(
+            "ALTER DATABASE {} RENAME TO {}",
+            quote_ident(name)?,
+            quote_ident(new_name)?
+        ))
+        .await?;
+
+    Ok(())
+}
+
+pub async fn set_owner(client: &Client, name: &str, owner: &str) -> Result<()> {
+    client
+        .batch_execute(&format!(
+            "ALTER DATABASE {} OWNER TO {}",
+            quote_ident(name)?,
+            quote_ident(owner)?
+        ))
+        .await?;
+
+    Ok(())
+}
+
+/// `None` removes the comment. `COMMENT ON DATABASE` works from any database of the server.
+pub async fn set_comment(client: &Client, name: &str, comment: Option<&str>) -> Result<()> {
+    let text = match comment {
+        Some(text) => quote_literal(text)?,
+        None => "NULL".to_owned(),
+    };
+
+    client
+        .batch_execute(&format!("COMMENT ON DATABASE {} IS {text}", quote_ident(name)?))
+        .await?;
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

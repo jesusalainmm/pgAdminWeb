@@ -1,23 +1,16 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::invalid;
-use pg_engine::catalog::{self, Kind};
+use pg_engine::schemas;
 use pg_engine::server::databases::{self as server_databases, LocaleProvider, NewDatabase};
-use serde::Serialize;
+use pg_engine::server::roles;
 use serde_json::json;
 
 use super::home;
 use crate::connections::{Connections, identifier};
 use crate::http::postgres::{filled, refused};
 use crate::http::toast;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SchemaRow {
-    name: String,
-    system: bool,
-    tables: i64,
-}
+use crate::http::urls;
 
 pub async fn show(
     session: Session,
@@ -25,25 +18,18 @@ pub async fn show(
     Params(database): Params<String>,
 ) -> laravel::Result<Page> {
     let client = connections.database_client(&session, &database).await?;
-    let mut schemas = Vec::new();
-
-    for schema in catalog::schemas(&client).await? {
-        let tables = catalog::counts(&client, &schema.name)
-            .await?
-            .into_iter()
-            .find(|entry| entry.kind == Kind::Tables)
-            .map_or(0, |entry| entry.count);
-
-        schemas.push(SchemaRow {
-            name: schema.name,
-            system: schema.system,
-            tables,
-        });
-    }
+    let details = server_databases::get(&client, &database)
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
 
     Ok(inertia::render(
         "Databases/Show",
-        props! { nav => json!({ "database": database }), schemas },
+        props! {
+            nav => json!({ "database": database }),
+            details,
+            schemas => schemas::list(&client).await?,
+            owners => roles::names(&client).await?,
+        },
     ))
 }
 
@@ -112,6 +98,70 @@ pub async fn store(
     toast::success(&format!("Base de datos «{}» creada.", spec.name))?;
 
     Ok(redirect!(home::show))
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct DatabaseForm {
+    #[validate(required, max_length(63), label = "nombre")]
+    pub name: String,
+    /// Left out, the owner stays as it is.
+    #[validate(max_length(63), label = "propietario")]
+    pub owner: Option<String>,
+    /// Blank removes the comment.
+    #[validate(max_length(2000), label = "comentario")]
+    pub comment: Option<String>,
+}
+
+/// Renames, gives away and comments one database: whatever of the three differs from what it is now.
+pub async fn update(
+    session: Session,
+    connections: Inject<Connections>,
+    Params(database): Params<String>,
+    Valid(form): Valid<DatabaseForm>,
+) -> laravel::Result<Redirect> {
+    identifier(&database)?;
+
+    let new_name = form.name.trim().to_owned();
+    let active = connections.current(&session).await?;
+
+    // All three statements run from the login's own database: a session can't rename the one it is on.
+    let client = active.client(None).await?;
+    let current = server_databases::get(&client, &database)
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+    let renaming = new_name != database;
+
+    if renaming && database == active.default_database() {
+        invalid!(name => "Es la base de datos con la que esta sesión inició: PostgreSQL no puede renombrarla mientras la usas.");
+    }
+
+    let comment = filled(&form.comment);
+
+    if comment != current.comment {
+        server_databases::set_comment(&client, &database, comment.as_deref())
+            .await
+            .map_err(|error| refused(error, "form"))?;
+    }
+
+    if let Some(owner) = filled(&form.owner).filter(|owner| *owner != current.owner) {
+        server_databases::set_owner(&client, &database, &owner)
+            .await
+            .map_err(|error| refused(error, "owner"))?;
+    }
+
+    if renaming {
+        // Our own pooled connections would count as sessions in the way.
+        active.release_database(&database);
+
+        server_databases::rename(&client, &database, &new_name)
+            .await
+            .map_err(|error| refused(error, "name"))?;
+    }
+
+    toast::success(&format!("Base de datos «{new_name}» actualizada."))?;
+
+    Ok(Redirect::to(urls::database(&new_name)))
 }
 
 #[laravel::input]

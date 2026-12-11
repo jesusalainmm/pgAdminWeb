@@ -250,7 +250,34 @@ export function useNavTree(nav: Nav | undefined) {
         load();
     }
 
-    // A statement that changed something (a database created or dropped) leaves the list of databases out of date.
+    // What the render last saw, for the listener below, which outlives it.
+    const latest = useRef(state);
+
+    useEffect(() => {
+        latest.current = state;
+    });
+
+    // Whatever was loaded may have changed: a database, schema or table was created, renamed or dropped.
+    async function refreshLoaded(): Promise<void> {
+        const loaded = latest.current;
+
+        await loadDatabases();
+
+        const parts = (id: string) => JSON.parse(id) as string[];
+
+        Object.keys(loaded.schemas).forEach((id) => void loadSchemas(parts(id)[0]));
+        Object.keys(loaded.counts).forEach((id) => {
+            const [db, schema] = parts(id);
+
+            void loadCounts(db, schema);
+        });
+        Object.entries(loaded.objects).forEach(([id, branch]) => {
+            const [db, schema, kind] = parts(id);
+
+            void loadObjects(db, schema, kind as Kind, branch.filter, 0);
+        });
+    }
+
     useEffect(() => {
         let wrote = false;
         const stopStart = router.on('start', (event) => {
@@ -259,7 +286,7 @@ export function useNavTree(nav: Nav | undefined) {
         const stopSuccess = router.on('success', () => {
             if (wrote) {
                 wrote = false;
-                void loadDatabases();
+                void refreshLoaded();
             }
         });
 

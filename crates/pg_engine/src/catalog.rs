@@ -61,8 +61,20 @@ impl Kind {
         )
     }
 
+    /// The kind a `pg_class.relkind` belongs to. Anything that isn't a view, materialized view, foreign table or
+    /// sequence is a table, which covers plain and partitioned ones.
+    pub(crate) fn from_relkind(code: &str) -> Self {
+        match code {
+            "v" => Kind::Views,
+            "m" => Kind::MaterializedViews,
+            "f" => Kind::ForeignTables,
+            "S" => Kind::Sequences,
+            _ => Kind::Tables,
+        }
+    }
+
     /// `relkind`, `prokind` or `typtype` values, depending on the kind.
-    fn codes(self) -> &'static [&'static str] {
+    pub(crate) fn codes(self) -> &'static [&'static str] {
         match self {
             Kind::Tables => &["r", "p"],
             Kind::Views => &["v"],
@@ -284,16 +296,9 @@ pub async fn relation(client: &Client, schema: &str, name: &str) -> Result<Optio
 
     Ok(row.map(|row| {
         let code: String = row.get(0);
-        let kind = match code.as_str() {
-            "v" => Kind::Views,
-            "m" => Kind::MaterializedViews,
-            "f" => Kind::ForeignTables,
-            "S" => Kind::Sequences,
-            _ => Kind::Tables,
-        };
 
         RelationInfo {
-            kind,
+            kind: Kind::from_relkind(&code),
             owner: row.get(1),
             estimated_rows: row.get(2),
             comment: row.get(3),
