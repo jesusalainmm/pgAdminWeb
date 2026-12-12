@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, getJson } from '../../lib/api';
 import { urls } from '../../lib/navigation';
+import { TREE_STALE } from '../../lib/sql';
 import type { Kind, KindCount, Nav, ObjectEntry, ObjectPage, SchemaEntry } from '../../types';
 
 export interface Branch<T> {
@@ -289,10 +290,15 @@ export function useNavTree(nav: Nav | undefined) {
                 void refreshLoaded();
             }
         });
+        // The SQL editor changes things without a visit.
+        const stale = () => void refreshLoaded();
+
+        window.addEventListener(TREE_STALE, stale);
 
         return () => {
             stopStart();
             stopSuccess();
+            window.removeEventListener(TREE_STALE, stale);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);

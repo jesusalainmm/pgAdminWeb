@@ -27,6 +27,20 @@ const enc = encodeURIComponent;
 
 export const urls = {
     server: () => '/',
+    serverSql: () => '/sql',
+    sqlHistory: () => '/sql/history',
+    sqlBookmarks: () => '/sql/bookmarks',
+    sqlBookmark: (id: number) => `/sql/bookmarks/${id}`,
+    /** The SQL editor of a database: the page, and where its scripts are sent. */
+    sql: (database: string) => `${urls.database(database)}/sql`,
+    sqlCancellations: (database: string) => `${urls.sql(database)}/cancellations`,
+    sqlChanges: (database: string) => `${urls.sql(database)}/changes`,
+    sqlExplanations: (database: string) => `${urls.sql(database)}/explanations`,
+    sqlSession: (database: string, tab: string) => `${urls.sql(database)}/sessions/${enc(tab)}`,
+    sqlCompletion: (database: string) => `${urls.sql(database)}/completion`,
+    schemaSql: (database: string, schema: string) => `${urls.schema(database, schema)}/sql`,
+    relationSql: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/sql`,
     database: (database: string) => `/databases/${enc(database)}`,
     databaseOperations: (database: string) => `${urls.database(database)}/operations`,
     databasePrivileges: (database: string) => `${urls.database(database)}/privileges`,
@@ -105,7 +119,7 @@ export const TABS: Record<Level, TabDef[]> = {
             icon: faDatabase,
             href: () => urls.server(),
         },
-        { id: 'sql', label: 'SQL', icon: faCode },
+        { id: 'sql', label: 'SQL', icon: faCode, href: () => urls.serverSql() },
         { id: 'activity', label: 'Actividad', icon: faBolt },
         { id: 'roles', label: 'Roles', icon: faUserGroup, href: () => '/roles' },
         {
@@ -142,7 +156,7 @@ export const TABS: Record<Level, TabDef[]> = {
             icon: faTableList,
             href: (nav) => urls.database(nav.database),
         },
-        { id: 'sql', label: 'SQL', icon: faCode },
+        { id: 'sql', label: 'SQL', icon: faCode, href: (nav) => urls.sql(nav.database) },
         { id: 'search', label: 'Buscar', icon: faMagnifyingGlass },
         { id: 'export', label: 'Exportar', icon: faFileExport },
         { id: 'import', label: 'Importar', icon: faFileImport },
@@ -168,7 +182,12 @@ export const TABS: Record<Level, TabDef[]> = {
             icon: faTableList,
             href: (nav) => urls.schema(nav.database, nav.schema ?? ''),
         },
-        { id: 'sql', label: 'SQL', icon: faCode },
+        {
+            id: 'sql',
+            label: 'SQL',
+            icon: faCode,
+            href: (nav) => urls.schemaSql(nav.database, nav.schema ?? ''),
+        },
         {
             id: 'privileges',
             label: 'Privilegios',
@@ -196,7 +215,12 @@ export const TABS: Record<Level, TabDef[]> = {
             icon: faCircleInfo,
             href: (nav) => urls.relation(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
         },
-        { id: 'sql', label: 'SQL', icon: faCode },
+        {
+            id: 'sql',
+            label: 'SQL',
+            icon: faCode,
+            href: (nav) => urls.relationSql(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
+        },
         {
             id: 'search',
             label: 'Buscar',
@@ -244,3 +268,12 @@ export const PAGE_LEVELS: Record<string, { level: Level; tab: string }> = {
     'Relations/Insert': { level: 'relation', tab: 'insert' },
     'Relations/Edit': { level: 'relation', tab: 'browse' },
 };
+
+/** The level and tab of a page. The SQL editor is one page reached from three levels, told apart by where it is. */
+export function pageEntry(component: string, nav: Nav | undefined): { level: Level; tab: string } | undefined {
+    if (component === 'Sql/Editor') {
+        return { level: nav?.object ? 'relation' : nav?.schema ? 'schema' : 'database', tab: 'sql' };
+    }
+
+    return PAGE_LEVELS[component];
+}

@@ -2624,6 +2624,7 @@ name = "pg_engine"
 version = "0.1.0"
 dependencies = [
  "deadpool",
+ "futures-util",
  "postgres-protocol",
  "rcgen",
  "rustls",

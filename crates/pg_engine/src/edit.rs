@@ -201,6 +201,54 @@ pub async fn update(
     write(client, table, &sql, &params).await
 }
 
+/// Like `update`, but returns, for each row it wrote, what `columns` hold afterwards as the server prints them.
+/// The caller runs it in a transaction it can undo, to insist on there being exactly one.
+pub(crate) async fn change_returning(
+    client: &Client,
+    schema: &str,
+    name: &str,
+    table: &Table,
+    key: &[String],
+    changes: &[Change],
+    columns: &[String],
+) -> Result<Vec<Vec<Option<String>>>> {
+    let mut params = Vec::new();
+    let mut assignments = Vec::new();
+
+    for (column, value) in check(table, changes)? {
+        assignments.push(format!(
+            "{} = {}",
+            quote_ident(&column.name)?,
+            expression(column, value, &mut params)?
+        ));
+    }
+
+    // `format` writes a value with its type's output function, as a query shows it; a cast to text may not.
+    let returned = columns
+        .iter()
+        .map(|wanted| {
+            let column = quote_ident(&table.column(wanted)?.name)?;
+
+            Ok(format!(
+                "CASE WHEN pg_catalog.num_nulls({column}) = 0 THEN pg_catalog.format('%s', {column}) END"
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let condition = table.matching(key, &mut params)?;
+    let sql = format!(
+        "UPDATE {} SET {} WHERE {condition} RETURNING {}",
+        quote_qualified(schema, name)?,
+        assignments.join(", "),
+        returned.join(", ")
+    );
+    let rows = client.query(&sql, &bind(&params, &[])).await?;
+
+    Ok(rows
+        .iter()
+        .map(|row| (0..returned.len()).map(|position| row.get(position)).collect())
+        .collect())
+}
+
 /// The row whose key is `key`, with every value in full, or `None` if there is no such row.
 pub async fn row(client: &Client, schema: &str, name: &str, table: &Table, key: &[String]) -> Result<Option<Fetched>> {
     if !table.editable() {

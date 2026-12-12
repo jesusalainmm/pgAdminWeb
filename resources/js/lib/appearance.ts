@@ -62,3 +62,18 @@ function subscribe(listener: () => void): () => void {
 export function useAppearance(): [Appearance, (appearance: Appearance) => void] {
     return [useSyncExternalStore(subscribe, read, () => 'system'), setAppearance];
 }
+
+/** Whether the page is dark right now, for what draws its own colours and can't follow the `dark:` classes. */
+export function useDark(): boolean {
+    return useSyncExternalStore(
+        (listener) => {
+            const observer = new MutationObserver(listener);
+
+            observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+            return () => observer.disconnect();
+        },
+        () => document.documentElement.classList.contains('dark'),
+        () => false,
+    );
+}

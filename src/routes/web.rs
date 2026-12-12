@@ -1,13 +1,14 @@
-use laravel::http::middleware::{Throttle, Timeout};
+use laravel::http::middleware::{LimitBody, Throttle, Timeout};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
     active_connection, connection_copies, connection_tests, connections, database_copies, database_operations,
-    database_privileges, databases, encodings, extensions, home, relation_columns, relation_constraint_validations,
-    relation_constraints, relation_indexes, relation_maintenance, relation_operations, relation_references,
-    relation_rows, relation_search, relations, roles, schema_ddl, schema_operations, schema_privileges,
-    schema_relations, schema_tables, schema_truncations, schemas, sessions, settings, settings_reload, tablespaces,
-    tree_databases, tree_objects, tree_schemas,
+    database_privileges, database_sql, databases, encodings, extensions, home, relation_columns,
+    relation_constraint_validations, relation_constraints, relation_indexes, relation_maintenance, relation_operations,
+    relation_references, relation_rows, relation_search, relation_sql, relations, roles, schema_ddl, schema_operations,
+    schema_privileges, schema_relations, schema_sql, schema_tables, schema_truncations, schemas, sessions, settings,
+    settings_reload, sql_bookmarks, sql_cancellations, sql_changes, sql_completions, sql_explanations, sql_history,
+    sql_runs, sql_sessions, tablespaces, tree_databases, tree_objects, tree_schemas,
 };
 use crate::http::middleware::{ensure_connected, ensure_root, redirect_if_connected};
 
@@ -152,6 +153,32 @@ pub fn routes(route: &mut Router) {
                 relation_maintenance::store,
             )
             .middleware(Timeout::after(10.minutes()));
+
+        route.get("/sql", database_sql::index);
+        route.get("/sql/history", sql_history::index);
+        route.delete("/sql/history", sql_history::destroy);
+        route.get("/sql/bookmarks", sql_bookmarks::index);
+        route.post("/sql/bookmarks", sql_bookmarks::store);
+        route.delete("/sql/bookmarks/{id}", sql_bookmarks::destroy);
+        route.get("/databases/{database}/sql", database_sql::show);
+        // A script may hold statements that take minutes, and be longer than the 2 MB a request may be once escaped.
+        route
+            .post("/databases/{database}/sql", sql_runs::store)
+            .middleware(Timeout::after(11.minutes()))
+            .middleware(LimitBody::megabytes(8));
+        route
+            .post("/databases/{database}/sql/explanations", sql_explanations::store)
+            .middleware(Timeout::after(11.minutes()))
+            .middleware(LimitBody::megabytes(8));
+        route.post("/databases/{database}/sql/cancellations", sql_cancellations::store);
+        route.post("/databases/{database}/sql/changes", sql_changes::store);
+        route.get("/databases/{database}/sql/sessions/{tab}", sql_sessions::show);
+        route.get("/databases/{database}/sql/completion", sql_completions::index);
+        route.get("/databases/{database}/schemas/{schema}/sql", schema_sql::show);
+        route.get(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/sql",
+            relation_sql::show,
+        );
 
         route.get("/roles", roles::index);
         route.post("/roles", roles::store);

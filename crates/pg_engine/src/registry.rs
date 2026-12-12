@@ -8,6 +8,7 @@ use deadpool::managed::{self, Metrics, PoolError, RecycleError, RecycleResult};
 use crate::connect::{Client, ServerInfo, connect};
 use crate::error::{Error, Result};
 use crate::params::ConnectionParams;
+use crate::sql::{EditorSession, TransactionState};
 
 /// Connections kept per database. A page loads its data and the navigation tree in parallel, so one is too few.
 const POOL_SIZE: usize = 4;
@@ -15,6 +16,8 @@ const WAIT_FOR_A_FREE_CONNECTION: Duration = Duration::from_secs(10);
 /// Databases with a pool at once. Browsing the tree opens one per database, so the least recently used one is
 /// closed past this number instead of letting a server with hundreds of databases exhaust its connections.
 const MAX_POOLS: usize = 12;
+/// Editor tabs with a connection of their own at once. Past this, one without a transaction open is closed.
+const MAX_EDITORS: usize = 8;
 
 pub struct Manager {
     params: ConnectionParams,
@@ -45,7 +48,15 @@ pub struct ActiveConnection {
     params: ConnectionParams,
     info: Arc<ServerInfo>,
     pools: Mutex<HashMap<String, (Pool, Instant)>>,
+    /// By editor tab and database.
+    editors: Mutex<HashMap<(String, String), Arc<EditorSession>>>,
     last_used: Mutex<Instant>,
+}
+
+/// The editor session of a tab, and whether the one it had was lost along with its transaction.
+pub struct Editor {
+    pub session: Arc<EditorSession>,
+    pub lost_transaction: bool,
 }
 
 impl ActiveConnection {
@@ -75,6 +86,7 @@ impl ActiveConnection {
                     params.database_chosen = true;
 
                     return Ok(Self {
+                        editors: Mutex::default(),
                         pools: Mutex::new(HashMap::from([(database, (pool, Instant::now()))])),
                         last_used: Mutex::new(Instant::now()),
                         params,
@@ -111,8 +123,71 @@ impl ActiveConnection {
         checkout(&pool).await
     }
 
+    /// The editor connection of `tab` on `database`, opening one when there is none or the server closed it.
+    pub async fn editor(&self, tab: &str, database: &str) -> Result<Editor> {
+        *lock(&self.last_used) = Instant::now();
+
+        let key = (tab.to_owned(), database.to_owned());
+        let mut lost_transaction = false;
+
+        {
+            let mut editors = lock(&self.editors);
+
+            if let Some(session) = editors.get(&key) {
+                if !session.is_closed() {
+                    return Ok(Editor {
+                        session: Arc::clone(session),
+                        lost_transaction: false,
+                    });
+                }
+
+                lost_transaction = session.state() != TransactionState::Idle;
+                editors.remove(&key);
+            }
+        }
+
+        let session = Arc::new(EditorSession::open(&self.params.with_database(database)).await?);
+        let mut editors = lock(&self.editors);
+
+        if editors.len() >= MAX_EDITORS {
+            // Closing one with a transaction open would undo it behind the person's back.
+            let oldest = editors
+                .iter()
+                .filter(|(_, session)| session.state() == TransactionState::Idle && !session.is_running())
+                .max_by_key(|(_, session)| session.idle_for())
+                .map(|(key, _)| key.clone());
+            let Some(oldest) = oldest else {
+                return Err(Error::Invalid(
+                    "Hay demasiadas pestañas con transacciones abiertas: confirma o deshaz alguna.".to_owned(),
+                ));
+            };
+
+            editors.remove(&oldest);
+        }
+
+        editors.insert(key, Arc::clone(&session));
+
+        Ok(Editor {
+            session,
+            lost_transaction,
+        })
+    }
+
+    /// The editor session of `tab` on `database`, if it has one.
+    pub fn open_editor(&self, tab: &str, database: &str) -> Option<Arc<EditorSession>> {
+        lock(&self.editors).get(&(tab.to_owned(), database.to_owned())).cloned()
+    }
+
+    /// Closes the editor connection of a tab. A transaction it had open is rolled back by the server.
+    pub fn close_editor(&self, tab: &str, database: &str) {
+        lock(&self.editors).remove(&(tab.to_owned(), database.to_owned()));
+    }
+
     /// Closes the pool of `database` and forgets it, before the database is dropped or its connections are in the way.
     pub fn release_database(&self, database: &str) {
+        // Editors first, the login's own database too: they aren't needed to browse it.
+        lock(&self.editors).retain(|(_, open), _| open != database);
+
         if database == self.params.dbname {
             return;
         }
@@ -126,8 +201,10 @@ impl ActiveConnection {
         lock(&self.last_used).elapsed()
     }
 
-    /// Closes every pool. Connections that are in use close when their request ends.
+    /// Closes every pool and editor. Connections that are in use close when their request ends.
     pub fn close(&self) {
+        lock(&self.editors).clear();
+
         for (pool, _) in lock(&self.pools).values() {
             pool.close();
         }

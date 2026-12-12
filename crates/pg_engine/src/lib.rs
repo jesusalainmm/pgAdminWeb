@@ -17,14 +17,15 @@ pub mod relations;
 pub mod schemas;
 mod secret;
 pub mod server;
+pub mod sql;
 pub mod structure;
 mod tls;
 mod version;
 
-pub use connect::{Client, ServerInfo, connect};
+pub use connect::{Canceller, Client, Notice, ServerInfo, connect};
 pub use error::{DbError, Error, Result};
 pub use params::{ConnectionParams, SessionOptions, SslMode, SslOptions};
 pub use quoting::{quote_ident, quote_literal, quote_qualified};
-pub use registry::{ActiveConnection, Pool, PooledClient, Registry};
+pub use registry::{ActiveConnection, Editor, Pool, PooledClient, Registry};
 pub use secret::Secret;
 pub use version::{Capabilities, MAX_VERIFIED_MAJOR, MIN_SUPPORTED_MAJOR, ServerVersion, Support};

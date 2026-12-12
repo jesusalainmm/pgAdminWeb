@@ -3,11 +3,19 @@ import { createInertiaApp, router } from '@inertiajs/react';
 import AppShell from './components/layout/AppShell';
 import { currentEpoch, setEpoch } from './lib/api';
 import { watchAppearance } from './lib/appearance';
+import { forgetSql } from './lib/sql';
 
 watchAppearance();
 
 // Set on the first load and on every visit, before a request leaves for the server.
-router.on('navigate', (event) => setEpoch(event.detail.page.props.epoch));
+router.on('navigate', (event) => {
+    setEpoch(event.detail.page.props.epoch);
+
+    // What was typed in the editor doesn't outlive the sign-in that typed it.
+    if (event.detail.page.component.startsWith('Auth/')) {
+        forgetSql();
+    }
+});
 
 void createInertiaApp({
     serverHead: true,

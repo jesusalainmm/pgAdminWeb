@@ -4,7 +4,7 @@ import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Link, usePage } from '@inertiajs/react';
 import clsx from 'clsx';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { PAGE_LEVELS, TABS, type TabDef } from '../../lib/navigation';
+import { pageEntry, TABS, type TabDef } from '../../lib/navigation';
 import type { Nav } from '../../types';
 
 const SOON = 'Disponible en una próxima fase';
@@ -155,7 +155,7 @@ function Tabs({ tabs, active, nav }: { tabs: TabDef[]; active: string; nav: Nav 
 
 /** The tabs of the level the page belongs to. Pages outside the hierarchy (connections, errors) have none. */
 export default function LevelTabs({ nav }: { nav: Nav | undefined }) {
-    const entry = PAGE_LEVELS[usePage().component];
+    const entry = pageEntry(usePage().component, nav);
 
     if (!entry) {
         return null;

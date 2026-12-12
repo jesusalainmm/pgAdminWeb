@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 postgres-protocol = "0.6.13"
 deadpool = { version = "0.13.1", default-features = false, features = ["managed", "rt_tokio_1"] }
+futures-util = { version = "0.3", default-features = false }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2.0.21"

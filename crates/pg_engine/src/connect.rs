@@ -4,9 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_postgres::config::SslMode as PgSslMode;
 use tokio_postgres::tls::MakeTlsConnect;
-use tokio_postgres::{Config, NoTls, Socket};
+use tokio_postgres::{AsyncMessage, CancelToken, Config, NoTls, Socket};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::error::{Error, Result};
@@ -53,13 +54,15 @@ impl Client {
 
     /// Asks the server to cancel the statement this connection is running.
     pub async fn cancel(&self) -> Result<()> {
-        let token = self.inner.cancel_token();
+        self.canceller().cancel().await
+    }
 
-        match &self.tls {
-            Some(tls) => token.cancel_query(tls.clone()).await,
-            None => token.cancel_query(NoTls).await,
+    /// What cancels this connection's statement without borrowing the connection, which whoever runs it holds.
+    pub fn canceller(&self) -> Canceller {
+        Canceller {
+            token: self.inner.cancel_token(),
+            tls: self.tls.clone(),
         }
-        .map_err(Error::from)
     }
 
     /// Whether the login is a superuser, or a member of one of the roles that count as one
@@ -86,6 +89,30 @@ impl Client {
 
         Ok(row.get(0))
     }
+}
+
+#[derive(Clone)]
+pub struct Canceller {
+    token: CancelToken,
+    tls: Option<MakeRustlsConnect>,
+}
+
+impl Canceller {
+    pub async fn cancel(&self) -> Result<()> {
+        match &self.tls {
+            Some(tls) => self.token.cancel_query(tls.clone()).await,
+            None => self.token.cancel_query(NoTls).await,
+        }
+        .map_err(Error::from)
+    }
+}
+
+/// What the server says beside its answers: `RAISE NOTICE`, warnings.
+#[derive(Debug, Clone, Serialize)]
+pub struct Notice {
+    pub severity: String,
+    pub message: String,
+    pub detail: Option<String>,
 }
 
 impl fmt::Debug for Client {
@@ -115,29 +142,41 @@ impl DerefMut for Client {
 
 /// Connects, reads the server's identity and applies the session options.
 pub async fn connect(params: &ConnectionParams) -> Result<Client> {
+    establish(params, None).await
+}
+
+/// `connect`, keeping the notices the server sends, in the order it sends them.
+pub async fn connect_with_notices(params: &ConnectionParams) -> Result<(Client, UnboundedReceiver<Notice>)> {
+    let (sender, receiver) = unbounded_channel();
+    let client = establish(params, Some(sender)).await?;
+
+    Ok((client, receiver))
+}
+
+async fn establish(params: &ConnectionParams, notices: Option<UnboundedSender<Notice>>) -> Result<Client> {
     params.validate()?;
 
     let result = if params.ssl.mode == SslMode::Allow {
         // libpq's `allow`: plain first, TLS if that fails. The error worth showing is the last one...
-        match attempt(params, SslMode::Disable).await {
+        match attempt(params, SslMode::Disable, notices.clone()).await {
             Ok(client) => Ok(client),
-            Err(_) => attempt(params, SslMode::Require).await,
+            Err(_) => attempt(params, SslMode::Require, notices).await,
         }
     } else {
-        attempt(params, params.ssl.mode).await
+        attempt(params, params.ssl.mode, notices).await
     };
 
     result.map_err(|error| redact(error, &params.password))
 }
 
-async fn attempt(params: &ConnectionParams, mode: SslMode) -> Result<Client> {
+async fn attempt(params: &ConnectionParams, mode: SslMode, notices: Option<UnboundedSender<Notice>>) -> Result<Client> {
     let config = pg_config(params, mode);
 
     let (inner, tls) = if mode == SslMode::Disable {
-        (open(&config, NoTls, params).await?, None)
+        (open(&config, NoTls, params, notices).await?, None)
     } else {
         let tls = tls::connector(&params.ssl)?;
-        (open(&config, tls.clone(), params).await?, Some(tls))
+        (open(&config, tls.clone(), params, notices).await?, Some(tls))
     };
 
     let info = server_info(&inner).await?;
@@ -170,7 +209,12 @@ fn pg_config(params: &ConnectionParams, mode: SslMode) -> Config {
     config
 }
 
-async fn open<T>(config: &Config, tls: T, params: &ConnectionParams) -> Result<tokio_postgres::Client>
+async fn open<T>(
+    config: &Config,
+    tls: T,
+    params: &ConnectionParams,
+    notices: Option<UnboundedSender<Notice>>,
+) -> Result<tokio_postgres::Client>
 where
     T: MakeTlsConnect<Socket> + Send + 'static,
     T::Stream: Send + 'static,
@@ -178,14 +222,32 @@ where
     // The config's connect_timeout covers the TCP connection only; this one covers TLS and login too...
     let connecting = tokio::time::timeout(params.connect_timeout, config.connect(tls));
 
-    let (client, connection) = match connecting.await {
+    let (client, mut connection) = match connecting.await {
         Ok(result) => result?,
         Err(_) => return Err(timed_out(params)),
     };
 
     tokio::spawn(async move {
-        if let Err(error) = connection.await {
-            tracing::debug!(%error, "postgres connection closed with an error");
+        // Polled by hand so that notices reach whoever wants them: a plain `await` only logs them.
+        while let Some(message) = std::future::poll_fn(|context| connection.poll_message(context)).await {
+            match message {
+                Ok(AsyncMessage::Notice(notice)) => {
+                    if let Some(sender) = &notices {
+                        sender
+                            .send(Notice {
+                                severity: notice.severity().to_owned(),
+                                message: notice.message().to_owned(),
+                                detail: notice.detail().map(str::to_owned),
+                            })
+                            .ok();
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::debug!(%error, "postgres connection closed with an error");
+                    break;
+                }
+            }
         }
     });
 

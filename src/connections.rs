@@ -253,6 +253,13 @@ impl Connections {
     /// A connection to `database`. Only databases that exist are opened, so a URL can't make the server
     /// build a pool for any name it likes.
     pub async fn database_client(&self, session: &Session, database: &str) -> laravel::Result<PooledClient> {
+        let active = self.on_database(session, database).await?;
+
+        Ok(active.client(Some(database)).await?)
+    }
+
+    /// The session's connection, once `database` is known to be one of its server's (404 otherwise).
+    pub async fn on_database(&self, session: &Session, database: &str) -> laravel::Result<Arc<ActiveConnection>> {
         let active = self.current(session).await?;
 
         identifier(database)?;
@@ -263,7 +270,14 @@ impl Connections {
             laravel::abort_unless(known, 404)?;
         }
 
-        Ok(active.client(Some(database)).await?)
+        Ok(active)
+    }
+
+    /// Who the SQL history and the bookmarks belong to: the login that signed in, whatever connection it works on.
+    pub fn owner(&self, session: &Session) -> laravel::Result<String> {
+        let login = self.principal(session)?;
+
+        Ok(format!("{}:{} {}", login.host, login.port, login.user))
     }
 
     /// The login of the session's own user, as typed on the login form.
@@ -307,6 +321,15 @@ impl Connections {
 /// A database, schema or object name taken from a URL. Anything PostgreSQL could not have as a name is a 404.
 pub fn identifier(value: &str) -> laravel::Result<&str> {
     laravel::abort_if(value.is_empty() || value.len() > 255 || value.contains('\0'), 404)?;
+
+    Ok(value)
+}
+
+/// The id a browser tab gives its editor connection: what `crypto.getRandomValues` makes, and nothing longer.
+pub fn tab_id(value: &str) -> laravel::Result<&str> {
+    let fits = (8..=64).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_alphanumeric());
+
+    laravel::abort_unless(fits, 422)?;
 
     Ok(value)
 }

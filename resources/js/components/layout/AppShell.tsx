@@ -7,6 +7,7 @@ import { useEffect, useState, type KeyboardEvent, type PointerEvent, type ReactN
 import { setEpoch } from '../../lib/api';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import type { Nav } from '../../types';
+import SqlConsole from '../sql/SqlConsole';
 import NavTree from '../tree/NavTree';
 import { useNavTree } from '../tree/useNavTree';
 import Breadcrumbs from './Breadcrumbs';
@@ -150,6 +151,7 @@ function Workspace({ children }: { children: ReactNode }) {
                     <Breadcrumbs nav={nav} />
                     <LevelTabs nav={nav} />
                     <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</main>
+                    <SqlConsole nav={nav} />
                 </div>
             </div>
 

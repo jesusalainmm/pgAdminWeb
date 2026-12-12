@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { BrowseColumn } from '../../types';
 
 /** A JSON value laid out for reading, or the text as it is if it isn't JSON after all. */
-function pretty(value: string, column: BrowseColumn): string {
+function pretty(value: string, column: Pick<BrowseColumn, 'typeName'>): string {
     if (column.typeName !== 'json' && column.typeName !== 'jsonb') {
         return value;
     }
@@ -17,7 +17,7 @@ function pretty(value: string, column: BrowseColumn): string {
 
 interface Props {
     value: string | null;
-    column: BrowseColumn;
+    column: Pick<BrowseColumn, 'typeName' | 'category'>;
     /** The value was cut where it was too long to send. */
     cut: boolean;
 }
@@ -45,7 +45,7 @@ export default function Cell({ value, column, cut }: Props) {
                 numeric && 'ml-auto text-right tabular-nums',
                 monospace && 'font-mono text-xs',
                 column.category === 'B' &&
-                    (value === 'true' ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'),
+                    (value.startsWith('t') ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'),
                 open ? 'break-all whitespace-pre-wrap' : 'max-w-xs truncate sm:max-w-sm',
                 long && 'cursor-pointer',
             )}
