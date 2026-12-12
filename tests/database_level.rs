@@ -7,55 +7,10 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use pg_engine::privileges::{self, Target};
 use pg_engine::server::databases;
-use pg_engine::{Client, connect, schemas};
+use pg_engine::{connect, schemas};
 use serde_json::{Value, json};
 
-use common::{admin, delete, exists, params, post, put, sign_in, value_of};
-
-/// A database for one test, created empty and dropped (with whoever is still connected) when the test is done.
-struct Scratch {
-    admin: Client,
-    database: String,
-}
-
-impl Scratch {
-    async fn new(test: &str) -> Self {
-        let admin = admin().await;
-        let database = format!("pgweb_web_{test}_{}", std::process::id());
-
-        // Each one on its own: neither can run inside the transaction a batch of several makes.
-        admin
-            .batch_execute(&format!(r#"DROP DATABASE IF EXISTS "{database}" WITH (FORCE)"#))
-            .await
-            .unwrap();
-        admin
-            .batch_execute(&format!(r#"CREATE DATABASE "{database}""#))
-            .await
-            .unwrap();
-
-        Self { admin, database }
-    }
-
-    /// A connection of the superuser to the scratch database.
-    async fn connect(&self) -> Client {
-        connect(&params("postgres", "postgres").with_database(&self.database))
-            .await
-            .unwrap()
-    }
-
-    fn page(&self) -> String {
-        format!("/databases/{}", self.database)
-    }
-
-    async fn drop(self, others: &[&str]) {
-        for database in std::iter::once(self.database.as_str()).chain(others.iter().copied()) {
-            self.admin
-                .batch_execute(&format!(r#"DROP DATABASE IF EXISTS "{database}" WITH (FORCE)"#))
-                .await
-                .unwrap();
-        }
-    }
-}
+use common::{Scratch, admin, delete, exists, params, post, put, sign_in, value_of};
 
 async fn json_of(app: &Application, session: &TestResponse, path: &str) -> TestResponse {
     app.get(path)

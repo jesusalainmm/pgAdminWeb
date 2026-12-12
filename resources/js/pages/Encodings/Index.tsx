@@ -11,10 +11,10 @@ interface Props {
     collations: { items: CollationEntry[]; total: number };
     filter: string;
     page: number;
-    perPage: number;
+    per_page: number;
 }
 
-export default function EncodingsIndex({ encodings, collations, filter, page, perPage }: Props) {
+export default function EncodingsIndex({ encodings, collations, filter, page, per_page: perPage }: Props) {
     const [text, setText] = useState(filter);
     const first = useRef(true);
     const pages = Math.max(1, Math.ceil(collations.total / perPage));

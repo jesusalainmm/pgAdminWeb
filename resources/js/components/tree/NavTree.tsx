@@ -204,7 +204,7 @@ function Folder({
                                     <Row level={4} expandable={false} current={current}>
                                         {isRelation ? (
                                             <Link
-                                                href={urls.relation(database, schema, kind, entry.name)}
+                                                href={urls.relationHome(database, schema, kind, entry.name)}
                                                 aria-current={current ? 'page' : undefined}
                                                 className="min-w-0 flex-1 truncate py-1"
                                                 title={entry.name}

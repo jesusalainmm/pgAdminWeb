@@ -1,11 +1,13 @@
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{Throttle, Timeout};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
     active_connection, connection_copies, connection_tests, connections, database_copies, database_operations,
-    database_privileges, databases, encodings, extensions, home, relations, roles, schema_ddl, schema_operations,
-    schema_privileges, schema_relations, schema_truncations, schemas, sessions, settings, settings_reload, tablespaces,
-    tree_databases, tree_objects, tree_schemas,
+    database_privileges, databases, encodings, extensions, home, relation_columns, relation_constraint_validations,
+    relation_constraints, relation_indexes, relation_maintenance, relation_operations, relation_rows, relation_search,
+    relations, roles, schema_ddl, schema_operations, schema_privileges, schema_relations, schema_tables,
+    schema_truncations, schemas, sessions, settings, settings_reload, tablespaces, tree_databases, tree_objects,
+    tree_schemas,
 };
 use crate::http::middleware::{ensure_connected, ensure_root, redirect_if_connected};
 
@@ -54,8 +56,101 @@ pub fn routes(route: &mut Router) {
             "/databases/{database}/schemas/{schema}/relations",
             schema_relations::destroy,
         );
+        route.post("/databases/{database}/schemas/{schema}/tables", schema_tables::store);
         route.get("/databases/{database}/schemas/{schema}/ddl", schema_ddl::show);
         route.get("/databases/{database}/schemas/{schema}/{kind}/{name}", relations::show);
+        route.put(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}",
+            relations::update,
+        );
+        route.delete(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}",
+            relations::destroy,
+        );
+        route.get(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/operations",
+            relation_operations::show,
+        );
+        route.get(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/search",
+            relation_search::show,
+        );
+        route.get(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/rows",
+            relation_rows::index,
+        );
+        route.post(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/rows",
+            relation_rows::store,
+        );
+        route.put(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/rows",
+            relation_rows::update,
+        );
+        route.delete(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/rows",
+            relation_rows::destroy,
+        );
+        route.get(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/rows/create",
+            relation_rows::create,
+        );
+        route.get(
+            "/databases/{database}/schemas/{schema}/{kind}/{name}/rows/edit",
+            relation_rows::edit,
+        );
+        // Changing a table's structure can rewrite it or check every row, which takes longer than the 30 seconds a
+        // request gets.
+        let base = "/databases/{database}/schemas/{schema}/{kind}/{name}";
+
+        route.get(&format!("{base}/columns"), relation_columns::index);
+        route
+            .post(&format!("{base}/columns"), relation_columns::store)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .put(&format!("{base}/columns/{{column}}"), relation_columns::update)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .delete(&format!("{base}/columns/{{column}}"), relation_columns::destroy)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .post(&format!("{base}/indexes"), relation_indexes::store)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .put(&format!("{base}/indexes/{{index}}"), relation_indexes::update)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .delete(&format!("{base}/indexes/{{index}}"), relation_indexes::destroy)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .post(&format!("{base}/constraints"), relation_constraints::store)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .put(
+                &format!("{base}/constraints/{{constraint}}"),
+                relation_constraints::update,
+            )
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .delete(
+                &format!("{base}/constraints/{{constraint}}"),
+                relation_constraints::destroy,
+            )
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .post(
+                &format!("{base}/constraints/{{constraint}}/validation"),
+                relation_constraint_validations::store,
+            )
+            .middleware(Timeout::after(10.minutes()));
+
+        // A `VACUUM FULL` or a `REINDEX` of a big table takes longer than the 30 seconds a request gets.
+        route
+            .post(
+                "/databases/{database}/schemas/{schema}/{kind}/{name}/maintenance",
+                relation_maintenance::store,
+            )
+            .middleware(Timeout::after(10.minutes()));
 
         route.get("/roles", roles::index);
         route.post("/roles", roles::store);

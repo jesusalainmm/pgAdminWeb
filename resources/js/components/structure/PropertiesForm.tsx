@@ -8,27 +8,43 @@ interface Props {
     /** What is being edited, with its article: `esta base de datos` or `este esquema`. */
     noun: string;
     url: string;
-    initial: { name: string; owner: string; comment: string | null };
+    initial: {
+        name: string;
+        owner: string;
+        comment: string | null;
+        schema?: string;
+    };
     owners: string[];
+    /** The schemas it can move to. Only a table, view or sequence has this field. */
+    schemas?: string[];
     /** Why the name can't be changed, when it can't. */
     nameLocked?: string;
 }
 
 /** Rename, owner and comment of a database or a schema: one `PUT`, and the server applies what changed. */
-export default function PropertiesForm({ noun, url, initial, owners, nameLocked }: Props) {
+export default function PropertiesForm({ noun, url, initial, owners, schemas, nameLocked }: Props) {
     const { send, errors, processing } = useVisit();
     const [name, setName] = useState(initial.name);
     const [owner, setOwner] = useState(initial.owner);
     const [comment, setComment] = useState(initial.comment ?? '');
+    const [schema, setSchema] = useState(initial.schema ?? '');
 
     // The current owner may be a role the list leaves out, such as `pg_database_owner` for `public`.
     const roles = owners.includes(initial.owner) ? owners : [initial.owner, ...owners];
     const changed =
-        name.trim() !== initial.name || owner !== initial.owner || comment.trim() !== (initial.comment ?? '').trim();
+        name.trim() !== initial.name ||
+        owner !== initial.owner ||
+        schema !== (initial.schema ?? '') ||
+        comment.trim() !== (initial.comment ?? '').trim();
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        send('put', url, { name: name.trim(), owner, comment: comment.trim() === '' ? null : comment.trim() });
+        send('put', url, {
+            name: name.trim(),
+            owner,
+            comment: comment.trim() === '' ? null : comment.trim(),
+            ...(schemas ? { schema } : {}),
+        });
     };
 
     return (
@@ -53,6 +69,21 @@ export default function PropertiesForm({ noun, url, initial, owners, nameLocked 
                         autoComplete="off"
                     />
                 </Field>
+
+                {schemas && (
+                    <Field label="Esquema" htmlFor="prop-schema" error={errors.schema}>
+                        <select
+                            id="prop-schema"
+                            className={inputClass}
+                            value={schema}
+                            onChange={(event) => setSchema(event.target.value)}
+                        >
+                            {schemas.map((candidate) => (
+                                <option key={candidate}>{candidate}</option>
+                            ))}
+                        </select>
+                    </Field>
+                )}
 
                 <Field label="Propietario" htmlFor="prop-owner" error={errors.owner}>
                     <select

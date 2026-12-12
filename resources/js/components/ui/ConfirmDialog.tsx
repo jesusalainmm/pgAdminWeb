@@ -14,6 +14,8 @@ interface Props {
     /** Why the server refused, shown inside the dialog. */
     error?: string;
     busy?: boolean;
+    /** The button's colour: red unless what it does is harmless. */
+    tone?: 'danger' | 'primary';
 }
 
 function Body({ requireText, ...props }: Omit<Props, 'open'>) {
@@ -57,7 +59,7 @@ function Body({ requireText, ...props }: Omit<Props, 'open'>) {
                 <Button variant="secondary" onClick={props.onClose}>
                     Cancelar
                 </Button>
-                <Button variant="danger" onClick={props.onConfirm} disabled={blocked || props.busy}>
+                <Button variant={props.tone ?? 'danger'} onClick={props.onConfirm} disabled={blocked || props.busy}>
                     {props.busy ? 'Trabajando…' : props.confirmLabel}
                 </Button>
             </div>

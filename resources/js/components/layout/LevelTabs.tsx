@@ -161,5 +161,10 @@ export default function LevelTabs({ nav }: { nav: Nav | undefined }) {
         return null;
     }
 
-    return <Tabs key={entry.level} tabs={TABS[entry.level]} active={entry.tab} nav={nav ?? { database: '' }} />;
+    const here = nav ?? { database: '' };
+    const tabs = TABS[entry.level].filter(
+        (tab) => !tab.kinds || (here.kind !== undefined && tab.kinds.includes(here.kind)),
+    );
+
+    return <Tabs key={entry.level} tabs={tabs} active={entry.tab} nav={here} />;
 }

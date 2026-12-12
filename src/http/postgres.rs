@@ -45,6 +45,27 @@ fn explain(db: &DbError) -> String {
         "3D000" => Some("La base de datos no existe."),
         "0A000" => Some("PostgreSQL no admite esta operación."),
         "22023" => Some("PostgreSQL no acepta ese valor."),
+        "22P02" => Some("Un valor no tiene el formato del tipo de su columna."),
+        "22003" => Some("Un valor está fuera del rango de su tipo."),
+        "22007" | "22008" => Some("Una fecha u hora no es válida."),
+        "42883" => Some("PostgreSQL no puede aplicar esa comparación a ese tipo de columna."),
+        "57014" => Some("La consulta tardó demasiado y PostgreSQL la canceló."),
+        "23503" => Some("Otras filas, u otra tabla, dependen de esto (clave foránea)."),
+        "23502" => Some("Una columna obligatoria (NOT NULL) se quedó sin valor."),
+        "23505" => Some("Ya existe una fila con ese valor, que debe ser único."),
+        "23514" => Some("La fila no cumple una restricción CHECK."),
+        "23P01" => Some("La fila choca con otra por una restricción de exclusión."),
+        "22001" => Some("Un texto es más largo de lo que admite su columna."),
+        "428C9" | "42P17" => Some("PostgreSQL decide el valor de esa columna, no se le puede dar uno."),
+        "55P03" => Some("La tabla está ocupada: otra sesión la tiene bloqueada. Inténtalo de nuevo cuando termine."),
+        "42701" => Some("Ya existe una columna con ese nombre."),
+        "42703" => Some("Una de las columnas indicadas no existe."),
+        "42804" | "42846" => Some(
+            "Los tipos no coinciden y PostgreSQL no sabe convertir uno en otro. Al cambiar el tipo de una columna, \
+             indica cómo en la conversión (USING).",
+        ),
+        "42830" => Some("La columna referenciada no es clave primaria ni tiene una restricción única."),
+        "42601" => Some("La expresión tiene un error de sintaxis."),
         _ => None,
     };
 
@@ -84,6 +105,16 @@ pub fn refused(error: Error, field: &str) -> laravel::Error {
     errors.add(field, message);
 
     errors.into()
+}
+
+/// What went wrong, as a sentence for the page that couldn't show what it was asked for. A failure that isn't
+/// the statement's fault, such as a lost connection, stays an error.
+pub fn message(error: Error) -> Result<String, laravel::Error> {
+    match &error {
+        Error::Db(db) => Ok(explain(db)),
+        Error::Invalid(message) => Ok(format!("Valor no válido: {message}.")),
+        _ => Err(error.into()),
+    }
 }
 
 #[cfg(test)]

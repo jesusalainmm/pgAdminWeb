@@ -1,9 +1,13 @@
 //! PostgreSQL engine for PostgreAdmin, independent of the web framework.
 
+pub mod browse;
 pub mod catalog;
 mod connect;
 pub mod ddl;
+pub mod design;
+pub mod edit;
 mod error;
+pub mod operations;
 mod params;
 pub mod privileges;
 mod quoting;
@@ -12,6 +16,7 @@ pub mod relations;
 pub mod schemas;
 mod secret;
 pub mod server;
+pub mod structure;
 mod tls;
 mod version;
 

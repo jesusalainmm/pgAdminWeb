@@ -6,70 +6,9 @@ use pg_engine::privileges::{self, Grant, PUBLIC, Target};
 use pg_engine::relations::{self, TruncateOptions};
 use pg_engine::schemas;
 use pg_engine::server::databases::{self, NewDatabase};
-use pg_engine::{Client, ConnectionParams, Error, Secret, connect};
+use pg_engine::{Client, Error, Secret};
 
-use common::servers;
-
-async fn open(params: &ConnectionParams) -> Client {
-    connect(params).await.unwrap_or_else(|error| {
-        panic!("{error}; start the servers with docker compose -f docker/compose.yml up -d --wait")
-    })
-}
-
-/// A database of its own, so the schemas and tables a test makes never meet another test's.
-struct Scratch {
-    admin: Client,
-    name: String,
-    client: Client,
-    params: ConnectionParams,
-}
-
-impl Scratch {
-    async fn new(server: &common::TestServer, test: &str) -> Self {
-        let admin = open(&server.params).await;
-        let name = format!("pgweb_{test}_{}", std::process::id());
-
-        databases::remove(&admin, &name, true).await.ok();
-        databases::create(
-            &admin,
-            &NewDatabase {
-                name: name.clone(),
-                ..NewDatabase::default()
-            },
-        )
-        .await
-        .unwrap();
-
-        let params = server.params.with_database(&name);
-        let client = open(&params).await;
-
-        Self {
-            admin,
-            name,
-            client,
-            params,
-        }
-    }
-
-    async fn run(&self, sql: &str) {
-        self.client
-            .batch_execute(sql)
-            .await
-            .unwrap_or_else(|error| panic!("{sql}\n{error}"));
-    }
-
-    async fn finish(self) {
-        drop(self.client);
-        databases::remove(&self.admin, &self.name, true).await.unwrap();
-    }
-}
-
-fn code<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
-    match result {
-        Err(Error::Db(db)) => db.code,
-        other => panic!("expected a database error, got {other:?}"),
-    }
-}
+use common::{Scratch, code, open, servers};
 
 /// The privileges `who` has in `privileges`, or `None` if it isn't listed.
 fn entry<'a>(privileges: &'a privileges::Privileges, who: &str) -> Option<Vec<&'a str>> {

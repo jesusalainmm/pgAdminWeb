@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use pg_engine::ConnectionParams;
+use pg_engine::server::databases::{self, NewDatabase};
+use pg_engine::{Client, ConnectionParams, Error, connect};
 
 pub struct TestServer {
     pub label: String,
@@ -63,5 +64,66 @@ fn from_url(url: &str) -> TestServer {
     TestServer {
         label: "PGWEB_TEST_PG_URL".to_owned(),
         params,
+    }
+}
+
+pub async fn open(params: &ConnectionParams) -> Client {
+    connect(params).await.unwrap_or_else(|error| {
+        panic!("{error}; start the servers with docker compose -f docker/compose.yml up -d --wait")
+    })
+}
+
+/// A database of its own, so the schemas and tables a test makes never meet another test's.
+pub struct Scratch {
+    pub admin: Client,
+    pub name: String,
+    pub client: Client,
+    pub params: ConnectionParams,
+}
+
+impl Scratch {
+    pub async fn new(server: &TestServer, test: &str) -> Self {
+        let admin = open(&server.params).await;
+        let name = format!("pgweb_{test}_{}", std::process::id());
+
+        databases::remove(&admin, &name, true).await.ok();
+        databases::create(
+            &admin,
+            &NewDatabase {
+                name: name.clone(),
+                ..NewDatabase::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let params = server.params.with_database(&name);
+        let client = open(&params).await;
+
+        Self {
+            admin,
+            name,
+            client,
+            params,
+        }
+    }
+
+    pub async fn run(&self, sql: &str) {
+        self.client
+            .batch_execute(sql)
+            .await
+            .unwrap_or_else(|error| panic!("{sql}\n{error:?}"));
+    }
+
+    pub async fn finish(self) {
+        drop(self.client);
+        databases::remove(&self.admin, &self.name, true).await.unwrap();
+    }
+}
+
+pub fn code<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
+    match result {
+        Err(Error::Db(db)) => db.code,
+        other => panic!("expected a database error, got {other:?}"),
     }
 }

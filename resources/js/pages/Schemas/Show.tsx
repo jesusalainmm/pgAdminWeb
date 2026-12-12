@@ -1,10 +1,11 @@
-import { faCode, faEraser, faTrash } from '@fortawesome/free-solid-svg-icons';
+import { faCode, faEraser, faPlus, faTrash } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Head, Link, router } from '@inertiajs/react';
 import clsx from 'clsx';
 import { useRef, useState } from 'react';
 import { KIND_ICONS } from '../../components/tree/icons';
 import DdlDialog from '../../components/structure/DdlDialog';
+import NewTableDialog from '../../components/structure/NewTableDialog';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { Button, Checkbox } from '../../components/ui/form';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -41,6 +42,7 @@ export default function Show({ nav, details, counts, objects, query }: Props) {
     const [filter, setFilter] = useState(query.filter ?? '');
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [ddl, setDdl] = useState<string[] | 'schema' | null>(null);
+    const [creating, setCreating] = useState(false);
     const [truncating, setTruncating] = useState(false);
     const [dropping, setDropping] = useState(false);
     const [restartIdentity, setRestartIdentity] = useState(false);
@@ -126,6 +128,14 @@ export default function Show({ nav, details, counts, objects, query }: Props) {
                     </>
                 }
             >
+                <Button
+                    onClick={() => setCreating(true)}
+                    disabled={!details.canCreate}
+                    title={details.canCreate ? undefined : 'No tienes permiso para crear objetos en este esquema.'}
+                >
+                    <FontAwesomeIcon icon={faPlus} />
+                    Nueva tabla
+                </Button>
                 <Button variant="secondary" onClick={() => setDdl('schema')} disabled={total === 0}>
                     <FontAwesomeIcon icon={faCode} />
                     Mostrar CREATE del esquema
@@ -234,7 +244,7 @@ export default function Show({ nav, details, counts, objects, query }: Props) {
                             </Td>
                             <Td>
                                 <Link
-                                    href={urls.relation(database, schema, entry.kind, entry.name)}
+                                    href={urls.relationHome(database, schema, entry.kind, entry.name)}
                                     className="inline-flex items-center gap-2 text-blue-700 hover:underline dark:text-blue-300"
                                 >
                                     <FontAwesomeIcon icon={KIND_ICONS[entry.kind]} className="size-3.5 text-gray-500" />
@@ -289,6 +299,8 @@ export default function Show({ nav, details, counts, objects, query }: Props) {
                     </Button>
                 </nav>
             )}
+
+            {creating && <NewTableDialog database={database} schema={schema} onClose={() => setCreating(false)} />}
 
             {ddl && (
                 <DdlDialog

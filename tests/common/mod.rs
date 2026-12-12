@@ -121,3 +121,48 @@ pub fn value_of(response: &TestResponse, prop: &str) -> Value {
 
     found.into_inner()
 }
+
+/// A database for one test, created empty and dropped (with whoever is still connected) when the test is done.
+pub struct Scratch {
+    pub admin: Client,
+    pub database: String,
+}
+
+impl Scratch {
+    pub async fn new(test: &str) -> Self {
+        let admin = admin().await;
+        let database = format!("pgweb_web_{test}_{}", std::process::id());
+
+        // Each one on its own: neither can run inside the transaction a batch of several makes.
+        admin
+            .batch_execute(&format!(r#"DROP DATABASE IF EXISTS "{database}" WITH (FORCE)"#))
+            .await
+            .unwrap();
+        admin
+            .batch_execute(&format!(r#"CREATE DATABASE "{database}""#))
+            .await
+            .unwrap();
+
+        Self { admin, database }
+    }
+
+    /// A connection of the superuser to the scratch database.
+    pub async fn connect(&self) -> Client {
+        connect(&params("postgres", "postgres").with_database(&self.database))
+            .await
+            .unwrap()
+    }
+
+    pub fn page(&self) -> String {
+        format!("/databases/{}", self.database)
+    }
+
+    pub async fn drop(self, others: &[&str]) {
+        for database in std::iter::once(self.database.as_str()).chain(others.iter().copied()) {
+            self.admin
+                .batch_execute(&format!(r#"DROP DATABASE IF EXISTS "{database}" WITH (FORCE)"#))
+                .await
+                .unwrap();
+        }
+    }
+}

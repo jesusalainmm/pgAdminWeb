@@ -11,8 +11,8 @@ import {
     faKey,
     faLanguage,
     faMagnifyingGlass,
+    faPlus,
     faPuzzlePiece,
-    faRotate,
     faShieldHalved,
     faSliders,
     faTable,
@@ -37,9 +37,38 @@ export const urls = {
     schemaPrivileges: (database: string, schema: string) => `${urls.schema(database, schema)}/privileges`,
     schemaTruncations: (database: string, schema: string) => `${urls.schema(database, schema)}/truncations`,
     schemaRelations: (database: string, schema: string) => `${urls.schema(database, schema)}/relations`,
+    schemaTables: (database: string, schema: string) => `${urls.schema(database, schema)}/tables`,
     schemaDdl: (database: string, schema: string) => `${urls.schema(database, schema)}/ddl`,
     relation: (database: string, schema: string, kind: string, name: string) =>
         `${urls.schema(database, schema)}/${enc(kind)}/${enc(name)}`,
+    /** What a click on a table, view or sequence opens: its rows, or for a sequence its structure. */
+    relationHome: (database: string, schema: string, kind: string, name: string) =>
+        kind === 'sequences'
+            ? urls.relation(database, schema, kind, name)
+            : `${urls.relation(database, schema, kind, name)}/rows`,
+    relationRows: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/rows`,
+    relationSearch: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/search`,
+    relationNewRow: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relationRows(database, schema, kind, name)}/create`,
+    relationOperations: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/operations`,
+    relationMaintenance: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/maintenance`,
+    /** The columns of a table or view, as JSON. Under it, one column to change or drop. */
+    relationColumns: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/columns`,
+    relationColumn: (database: string, schema: string, name: string, column: string) =>
+        `${urls.relationColumns(database, schema, 'tables', name)}/${enc(column)}`,
+    relationIndexes: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'tables', name)}/indexes`,
+    relationIndex: (database: string, schema: string, name: string, index: string) =>
+        `${urls.relationIndexes(database, schema, name)}/${enc(index)}`,
+    relationConstraints: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'tables', name)}/constraints`,
+    relationConstraint: (database: string, schema: string, name: string, constraint: string) =>
+        `${urls.relationConstraints(database, schema, name)}/${enc(constraint)}`,
     tree: {
         databases: () => '/tree/databases',
         schemas: (database: string) => `/tree/databases/${enc(database)}/schemas`,
@@ -49,6 +78,9 @@ export const urls = {
     },
 };
 
+/** The kinds of relation that have rows to read. */
+const ROWS = ['tables', 'views', 'materialized-views', 'foreign-tables'];
+
 export type Level = 'server' | 'database' | 'schema' | 'relation';
 
 export interface TabDef {
@@ -57,24 +89,56 @@ export interface TabDef {
     icon: IconDefinition;
     /** Where the tab goes. A tab without one belongs to a later phase and shows as unavailable. */
     href?: (nav: Nav) => string;
+    /** The kinds of object that have this tab. Without it, all of them. */
+    kinds?: string[];
 }
 
 /** The tabs of each level, as phpMyAdmin lays them out. The ones without `href` are still to be built. */
 export const TABS: Record<Level, TabDef[]> = {
     server: [
-        { id: 'databases', label: 'Bases de datos', icon: faDatabase, href: () => urls.server() },
+        {
+            id: 'databases',
+            label: 'Bases de datos',
+            icon: faDatabase,
+            href: () => urls.server(),
+        },
         { id: 'sql', label: 'SQL', icon: faCode },
         { id: 'activity', label: 'Actividad', icon: faBolt },
         { id: 'roles', label: 'Roles', icon: faUserGroup, href: () => '/roles' },
-        { id: 'settings', label: 'Configuración', icon: faSliders, href: () => '/settings' },
-        { id: 'extensions', label: 'Extensiones', icon: faPuzzlePiece, href: () => '/extensions' },
-        { id: 'tablespaces', label: 'Tablespaces', icon: faHardDrive, href: () => '/tablespaces' },
-        { id: 'encodings', label: 'Codificaciones', icon: faLanguage, href: () => '/encodings' },
+        {
+            id: 'settings',
+            label: 'Configuración',
+            icon: faSliders,
+            href: () => '/settings',
+        },
+        {
+            id: 'extensions',
+            label: 'Extensiones',
+            icon: faPuzzlePiece,
+            href: () => '/extensions',
+        },
+        {
+            id: 'tablespaces',
+            label: 'Tablespaces',
+            icon: faHardDrive,
+            href: () => '/tablespaces',
+        },
+        {
+            id: 'encodings',
+            label: 'Codificaciones',
+            icon: faLanguage,
+            href: () => '/encodings',
+        },
         { id: 'export', label: 'Exportar', icon: faFileExport },
         { id: 'import', label: 'Importar', icon: faFileImport },
     ],
     database: [
-        { id: 'structure', label: 'Estructura', icon: faTableList, href: (nav) => urls.database(nav.database) },
+        {
+            id: 'structure',
+            label: 'Estructura',
+            icon: faTableList,
+            href: (nav) => urls.database(nav.database),
+        },
         { id: 'sql', label: 'SQL', icon: faCode },
         { id: 'search', label: 'Buscar', icon: faMagnifyingGlass },
         { id: 'export', label: 'Exportar', icon: faFileExport },
@@ -85,7 +149,12 @@ export const TABS: Record<Level, TabDef[]> = {
             icon: faWrench,
             href: (nav) => urls.databaseOperations(nav.database),
         },
-        { id: 'privileges', label: 'Privilegios', icon: faKey, href: (nav) => urls.databasePrivileges(nav.database) },
+        {
+            id: 'privileges',
+            label: 'Privilegios',
+            icon: faKey,
+            href: (nav) => urls.databasePrivileges(nav.database),
+        },
         { id: 'routines', label: 'Rutinas', icon: faGears },
         { id: 'designer', label: 'Diseñador', icon: faDiagramProject },
     ],
@@ -111,7 +180,13 @@ export const TABS: Record<Level, TabDef[]> = {
         },
     ],
     relation: [
-        { id: 'browse', label: 'Examinar', icon: faTable },
+        {
+            id: 'browse',
+            label: 'Examinar',
+            icon: faTable,
+            kinds: ROWS,
+            href: (nav) => urls.relationRows(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
+        },
         {
             id: 'structure',
             label: 'Estructura',
@@ -119,12 +194,29 @@ export const TABS: Record<Level, TabDef[]> = {
             href: (nav) => urls.relation(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
         },
         { id: 'sql', label: 'SQL', icon: faCode },
-        { id: 'search', label: 'Buscar', icon: faMagnifyingGlass },
-        { id: 'insert', label: 'Insertar', icon: faRotate },
+        {
+            id: 'search',
+            label: 'Buscar',
+            icon: faMagnifyingGlass,
+            kinds: ROWS,
+            href: (nav) => urls.relationSearch(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
+        },
+        {
+            id: 'insert',
+            label: 'Insertar',
+            icon: faPlus,
+            kinds: ['tables'],
+            href: (nav) => urls.relationNewRow(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
+        },
         { id: 'export', label: 'Exportar', icon: faFileExport },
         { id: 'import', label: 'Importar', icon: faFileImport },
         { id: 'privileges', label: 'Privilegios', icon: faShieldHalved },
-        { id: 'operations', label: 'Operaciones', icon: faWrench },
+        {
+            id: 'operations',
+            label: 'Operaciones',
+            icon: faWrench,
+            href: (nav) => urls.relationOperations(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
+        },
     ],
 };
 
@@ -143,4 +235,9 @@ export const PAGE_LEVELS: Record<string, { level: Level; tab: string }> = {
     'Schemas/Operations': { level: 'schema', tab: 'operations' },
     'Schemas/Privileges': { level: 'schema', tab: 'privileges' },
     'Relations/Show': { level: 'relation', tab: 'structure' },
+    'Relations/Browse': { level: 'relation', tab: 'browse' },
+    'Relations/Operations': { level: 'relation', tab: 'operations' },
+    'Relations/Search': { level: 'relation', tab: 'search' },
+    'Relations/Insert': { level: 'relation', tab: 'insert' },
+    'Relations/Edit': { level: 'relation', tab: 'browse' },
 };

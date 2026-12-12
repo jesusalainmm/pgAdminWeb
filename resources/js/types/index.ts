@@ -294,3 +294,153 @@ export interface CollationEntry {
     locale: string | null;
     deterministic: boolean;
 }
+
+export interface TableColumn {
+    number: number;
+    name: string;
+    /** As PostgreSQL writes it: `character varying(40)`, `numeric(10,2)`. */
+    dataType: string;
+    notNull: boolean;
+    default: string | null;
+    identity: 'always' | 'by-default' | null;
+    generated: { storage: 'stored' | 'virtual'; expression: string } | null;
+    /** Only when it isn't the one the type brings. */
+    collation: string | null;
+    comment: string | null;
+}
+
+export interface TableIndex {
+    name: string;
+    definition: string;
+    method: string;
+    columns: string[];
+    unique: boolean;
+    primary: boolean;
+    /** `false` after a `CREATE INDEX CONCURRENTLY` that failed halfway. */
+    valid: boolean;
+    predicate: string | null;
+    constraint: string | null;
+    clustered: boolean;
+    size: number;
+}
+
+export type ConstraintKind = 'primary-key' | 'unique' | 'foreign' | 'check' | 'exclusion';
+
+export interface TableConstraint {
+    name: string;
+    kind: ConstraintKind;
+    definition: string;
+    columns: string[];
+    references: { schema: string; table: string; columns: string[] } | null;
+    validated: boolean;
+    enforced: boolean;
+    deferrable: boolean;
+    deferred: boolean;
+}
+
+export interface TableTrigger {
+    name: string;
+    definition: string;
+    state: 'enabled' | 'disabled' | 'replica' | 'always';
+}
+
+export interface SequenceFacts {
+    dataType: string;
+    start: number;
+    min: number;
+    max: number;
+    increment: number;
+    cycle: boolean;
+    cache: number;
+    lastValue: number | null;
+}
+
+export interface RelationStructure {
+    columns: TableColumn[];
+    indexes: TableIndex[];
+    constraints: TableConstraint[];
+    triggers: TableTrigger[];
+    referencedBy: { schema: string; table: string; constraint: string }[];
+    sizes: { table: number; indexes: number; total: number };
+    activity: {
+        liveRows: number;
+        deadRows: number;
+        lastVacuum: string | null;
+        lastAnalyze: string | null;
+    } | null;
+    sequence: SequenceFacts | null;
+    partitionOf: string | null;
+    partitionKey: string | null;
+}
+
+export interface BrowseColumn {
+    name: string;
+    dataType: string;
+    /** The type's own name: `int4`, `jsonb`, `bytea`… */
+    typeName: string;
+    /** `pg_type.typcategory`: `N` numeric, `B` boolean, `D` date and time, `S` string, `A` array… */
+    category: string;
+    notNull: boolean;
+    /** What fills the column when a row leaves it out. Not set for a generated column. */
+    default: string | null;
+    identity: 'always' | 'by_default' | null;
+    /** PostgreSQL computes it from other columns. */
+    generated: boolean;
+    enumValues: string[] | null;
+}
+
+export interface ForeignKeyLink {
+    columns: string[];
+    schema: string;
+    table: string;
+    referencedColumns: string[];
+}
+
+export interface BrowseTable {
+    columns: BrowseColumn[];
+    /** The columns that identify a row. Empty: the rows are read-only. */
+    key: string[];
+    foreignKeys: ForeignKeyLink[];
+    estimate: number | null;
+    /** Rows can be inserted: plain and partitioned tables. */
+    writable: boolean;
+}
+
+/** A row read whole, to fill a form. */
+export interface FetchedRow {
+    values: (string | null)[];
+    /** The columns whose value is too long for a form: they are cut and not to be saved. */
+    tooLong: number[];
+}
+
+export interface BrowseRows {
+    rows: (string | null)[][];
+    /** The `[row, column]` cells whose value was cut. */
+    truncated: [number, number][];
+    offset: number;
+    hasMore: boolean;
+    total: number;
+    /** `false`: `total` stopped counting, there are more. */
+    totalExact: boolean;
+    sql: string;
+}
+
+export type Operator = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'contains' | 'begins' | 'ends' | 'null' | 'not_null';
+
+export interface Condition {
+    column: string;
+    operator: Operator;
+    value: string;
+}
+
+export interface SortKey {
+    column: string;
+    descending: boolean;
+}
+
+export interface BrowseQuery {
+    filter: Condition[];
+    sort: SortKey[];
+    page: number;
+    size: number;
+}
