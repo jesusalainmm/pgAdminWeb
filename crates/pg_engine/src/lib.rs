@@ -11,6 +11,7 @@ pub mod operations;
 mod params;
 pub mod privileges;
 mod quoting;
+pub mod references;
 mod registry;
 pub mod relations;
 pub mod schemas;

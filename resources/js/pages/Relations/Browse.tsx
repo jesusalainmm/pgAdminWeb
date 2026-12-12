@@ -25,6 +25,7 @@ import { Button } from '../../components/ui/form';
 import { Card, PageHeader } from '../../components/ui/PageHeader';
 import { Badge, EmptyRow } from '../../components/ui/Table';
 import { urls } from '../../lib/navigation';
+import { referenceOf } from '../../lib/references';
 import { useVisit } from '../../lib/useVisit';
 import {
     KIND_SINGULAR,
@@ -426,6 +427,17 @@ export default function Browse({ nav, relation, table, rows, error, query }: Pro
                                                             value={row[position]}
                                                             saving={store.processing}
                                                             error={store.errors.form}
+                                                            reference={
+                                                                referenceOf(table, column)
+                                                                    ? urls.relationReferences(
+                                                                          database,
+                                                                          schema,
+                                                                          kind,
+                                                                          name,
+                                                                          column.name,
+                                                                      )
+                                                                    : undefined
+                                                            }
                                                             onSave={(value) => storeCell(row, column.name, value)}
                                                             onCancel={stopEditing}
                                                         />

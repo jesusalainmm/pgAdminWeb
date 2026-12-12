@@ -396,6 +396,29 @@ export interface ForeignKeyLink {
     referencedColumns: string[];
 }
 
+/** A value of the column a foreign key points at, with what it stands for (its name, say). */
+export interface ReferenceChoice {
+    value: string;
+    label: string | null;
+}
+
+export interface ReferenceChoices {
+    /** `schema.table`, for the messages. */
+    target: string;
+    labelColumn: string | null;
+    /** `items` is every value there is; otherwise a person has to search. */
+    complete: boolean;
+    items: ReferenceChoice[];
+    hasMore: boolean;
+    /** What the cell holds now, even when it isn't among `items`. */
+    current: ReferenceChoice | null;
+    /** The value that was asked for exactly; `null`: the table has no such value. */
+    found: ReferenceChoice | null;
+}
+
+/** What the server says: the choices, or why it can't read them (the field then stays a plain one). */
+export type ReferenceReply = ReferenceChoices | { error: string };
+
 export interface BrowseTable {
     columns: BrowseColumn[];
     /** The columns that identify a row. Empty: the rows are read-only. */

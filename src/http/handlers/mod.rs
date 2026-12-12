@@ -15,6 +15,7 @@ pub mod relation_constraints;
 pub mod relation_indexes;
 pub mod relation_maintenance;
 pub mod relation_operations;
+pub mod relation_references;
 pub mod relation_rows;
 pub mod relation_search;
 pub mod relations;

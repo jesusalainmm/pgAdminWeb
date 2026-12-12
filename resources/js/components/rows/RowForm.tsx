@@ -2,11 +2,13 @@ import { Link } from '@inertiajs/react';
 import clsx from 'clsx';
 import { useState } from 'react';
 import { urls } from '../../lib/navigation';
+import { referenceOf } from '../../lib/references';
 import { useVisit } from '../../lib/useVisit';
 import type { BrowseColumn, BrowseTable, FetchedRow, Nav } from '../../types';
 import { Button, inputClass } from '../ui/form';
 import { Card } from '../ui/PageHeader';
 import { Badge } from '../ui/Table';
+import ReferencePicker from './ReferencePicker';
 
 type Mode = 'text' | 'null' | 'default';
 
@@ -78,15 +80,42 @@ interface ControlProps {
     column: BrowseColumn;
     entry: Entry;
     disabled: boolean;
+    /** The `references` URL of a column that is a foreign key by itself. */
+    reference?: string;
+    /** What the row being changed holds in this column. */
+    held?: string | null;
     onChange: (value: string) => void;
 }
 
-/** The field for a column's value: a choice where the values are a few, a box where they are text. */
-function Control({ id, column, entry, disabled, onChange }: ControlProps) {
+/**
+ * The field for a column's value: a choice where the values are a few, the other table's where it is a foreign key,
+ * a box where they are text.
+ */
+function Control({ id, column, entry, disabled, reference, held, onChange }: ControlProps) {
     const shown = entry.mode === 'text' ? entry.value : '';
     const hint =
         entry.mode === 'null' ? 'NULL' : entry.mode === 'default' ? (column.default ?? 'Valor predeterminado') : '';
     const options = column.category === 'B' ? ['true', 'false'] : column.enumValues;
+
+    if (reference) {
+        return (
+            <ReferencePicker
+                endpoint={reference}
+                label={`Valor de ${column.name}`}
+                id={id}
+                value={shown}
+                held={held}
+                disabled={disabled}
+                placeholder={hint || undefined}
+                onChange={onChange}
+                className={clsx(
+                    inputClass,
+                    column.category === 'N' && 'font-mono text-xs',
+                    entry.mode !== 'text' && 'placeholder:italic',
+                )}
+            />
+        );
+    }
 
     if (options) {
         return (
@@ -232,6 +261,16 @@ export default function RowForm({ nav, table, row, editing }: Props) {
                                         column={column}
                                         entry={entry}
                                         disabled={frozen}
+                                        reference={
+                                            referenceOf(table, column)
+                                                ? urls.relationReferences(database, schema, kind, name, column.name)
+                                                : undefined
+                                        }
+                                        held={
+                                            editing !== null && start[position].mode === 'text'
+                                                ? start[position].value
+                                                : null
+                                        }
                                         onChange={(value) => set(position, { mode: 'text', value })}
                                     />
                                     {column.generated && (

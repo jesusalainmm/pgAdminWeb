@@ -4,10 +4,10 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     active_connection, connection_copies, connection_tests, connections, database_copies, database_operations,
     database_privileges, databases, encodings, extensions, home, relation_columns, relation_constraint_validations,
-    relation_constraints, relation_indexes, relation_maintenance, relation_operations, relation_rows, relation_search,
-    relations, roles, schema_ddl, schema_operations, schema_privileges, schema_relations, schema_tables,
-    schema_truncations, schemas, sessions, settings, settings_reload, tablespaces, tree_databases, tree_objects,
-    tree_schemas,
+    relation_constraints, relation_indexes, relation_maintenance, relation_operations, relation_references,
+    relation_rows, relation_search, relations, roles, schema_ddl, schema_operations, schema_privileges,
+    schema_relations, schema_tables, schema_truncations, schemas, sessions, settings, settings_reload, tablespaces,
+    tree_databases, tree_objects, tree_schemas,
 };
 use crate::http::middleware::{ensure_connected, ensure_root, redirect_if_connected};
 
@@ -104,6 +104,7 @@ pub fn routes(route: &mut Router) {
         let base = "/databases/{database}/schemas/{schema}/{kind}/{name}";
 
         route.get(&format!("{base}/columns"), relation_columns::index);
+        route.get(&format!("{base}/references/{{column}}"), relation_references::index);
         route
             .post(&format!("{base}/columns"), relation_columns::store)
             .middleware(Timeout::after(10.minutes()));

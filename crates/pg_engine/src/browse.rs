@@ -72,7 +72,7 @@ pub struct ForeignKey {
 }
 
 /// What a page needs to know about a relation before it reads any row.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Table {
     pub columns: Vec<Column>,
@@ -86,7 +86,7 @@ pub struct Table {
     pub writable: bool,
     /// Whether rows have a `ctid`: plain tables and materialized views, but not views or partitioned tables.
     #[serde(skip)]
-    has_ctid: bool,
+    pub(crate) has_ctid: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

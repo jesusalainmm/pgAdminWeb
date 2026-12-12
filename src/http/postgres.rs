@@ -50,6 +50,10 @@ fn explain(db: &DbError) -> String {
         "22007" | "22008" => Some("Una fecha u hora no es válida."),
         "42883" => Some("PostgreSQL no puede aplicar esa comparación a ese tipo de columna."),
         "57014" => Some("La consulta tardó demasiado y PostgreSQL la canceló."),
+        // The same code for both ends of a foreign key; only the server's own words say which end refused.
+        "23503" if db.message.starts_with("insert or update on table") => {
+            Some("Ese valor no existe en la tabla a la que apunta la clave foránea.")
+        }
         "23503" => Some("Otras filas, u otra tabla, dependen de esto (clave foránea)."),
         "23502" => Some("Una columna obligatoria (NOT NULL) se quedó sin valor."),
         "23505" => Some("Ya existe una fila con ese valor, que debe ser único."),
@@ -157,6 +161,21 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("database \"x\" already exists"), "{text}");
+    }
+
+    #[test]
+    fn a_foreign_key_says_which_end_refused() {
+        let referencing = explain(&db(
+            "23503",
+            "insert or update on table \"visits\" violates foreign key constraint \"visits_city_id_fkey\"",
+        ));
+        let referenced = explain(&db(
+            "23503",
+            "update or delete on table \"cities\" violates foreign key constraint \"visits_city_id_fkey\" on table \"visits\"",
+        ));
+
+        assert!(referencing.starts_with("Ese valor no existe"), "{referencing}");
+        assert!(referenced.starts_with("Otras filas"), "{referenced}");
     }
 
     #[test]

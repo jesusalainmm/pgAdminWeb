@@ -69,6 +69,9 @@ export const urls = {
         `${urls.relation(database, schema, 'tables', name)}/constraints`,
     relationConstraint: (database: string, schema: string, name: string, constraint: string) =>
         `${urls.relationConstraints(database, schema, name)}/${enc(constraint)}`,
+    /** The values a foreign key column can take, from the table it points at, as JSON. */
+    relationReferences: (database: string, schema: string, kind: string, name: string, column: string) =>
+        `${urls.relation(database, schema, kind, name)}/references/${enc(column)}`,
     tree: {
         databases: () => '/tree/databases',
         schemas: (database: string) => `/tree/databases/${enc(database)}/schemas`,

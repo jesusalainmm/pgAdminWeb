@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import clsx from 'clsx';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { BrowseColumn } from '../../types';
+import ReferencePicker from './ReferencePicker';
 
 /** The types whose values are long or have lines: a box that grows, not a single line. */
 const MULTILINE = ['text', 'json', 'jsonb', 'xml', 'bytea'];
@@ -19,6 +20,8 @@ interface Props {
     saving: boolean;
     /** Why the server refused the value; the editor stays open with what was typed. */
     error?: string;
+    /** The `references` URL of a column that is a foreign key by itself: its values are chosen from the other table. */
+    reference?: string;
     /** `null` stores NULL. */
     onSave: (value: string | null) => void;
     onCancel: () => void;
@@ -26,9 +29,10 @@ interface Props {
 
 /**
  * A cell open for editing, as in phpMyAdmin: Enter stores the value, Esc drops it. A choice (boolean, enum) is
- * stored as soon as it is made. NULL is its own tick, because an empty text is not the same thing.
+ * stored as soon as it is made. NULL is its own tick, because an empty text is not the same thing. A foreign key is
+ * chosen from the table it points at, and what is typed has to be a value that table has.
  */
-export default function CellEditor({ column, value, saving, error, onSave, onCancel }: Props) {
+export default function CellEditor({ column, value, saving, error, reference, onSave, onCancel }: Props) {
     const [text, setText] = useState(value ?? '');
     const [isNull, setIsNull] = useState(value === null);
     const control = useRef<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(null);
@@ -77,7 +81,21 @@ export default function CellEditor({ column, value, saving, error, onSave, onCan
     return (
         <div className="flex min-w-56 flex-col gap-1" onDoubleClick={(event) => event.stopPropagation()}>
             <div className="flex items-start gap-1">
-                {options ? (
+                {reference ? (
+                    <ReferencePicker
+                        endpoint={reference}
+                        label={`Valor de ${column.name}`}
+                        value={isNull ? '' : text}
+                        held={value}
+                        nullable={!column.notNull}
+                        disabled={saving}
+                        inputRef={control as React.RefObject<HTMLInputElement>}
+                        onChange={type}
+                        onCommit={commit}
+                        onCancel={onCancel}
+                        className={clsx(field, column.category === 'N' && 'font-mono text-xs', isNull && 'opacity-60')}
+                    />
+                ) : options ? (
                     <select
                         ref={control as React.RefObject<HTMLSelectElement>}
                         aria-label={`Valor de ${column.name}`}
@@ -143,7 +161,7 @@ export default function CellEditor({ column, value, saving, error, onSave, onCan
                 </button>
             </div>
 
-            {!options && !column.notNull && (
+            {(reference || !options) && !column.notNull && (
                 <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
                     <input
                         type="checkbox"
