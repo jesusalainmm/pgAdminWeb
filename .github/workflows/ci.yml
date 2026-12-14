@@ -122,3 +122,20 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    # The production image builds, migrates its own database and serves.
+    image:
+        name: Docker image
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Build
+              run: docker build -t pgadminweb .
+
+            - name: Run and check its health
+              run: |
+                  key=$(docker run --rm pgadminweb key:generate --show)
+                  docker run -d --name app -e APP_KEY="$key" -e APP_URL=http://localhost:8000 -p 127.0.0.1:8000:8000 pgadminweb
+                  timeout 60 sh -c 'until docker exec app healthcheck.sh; do sleep 2; done' || { docker logs app; exit 1; }
+                  curl --fail --silent --show-error --output /dev/null http://localhost:8000/login

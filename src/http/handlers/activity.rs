@@ -1,6 +1,7 @@
 //! The server's activity and statistics. No check of its own: PostgreSQL hides what a role may not see and
 //! refuses the signals it may not send.
 
+use laravel::http::{IntoResponse, Response};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -11,6 +12,7 @@ use pg_engine::monitor::{
 use serde::{Deserialize, Serialize};
 
 use crate::connections::Connections;
+use crate::http::middleware;
 use crate::http::postgres::refused;
 use crate::http::toast;
 
@@ -77,22 +79,28 @@ pub async fn index(
 }
 
 /// Sends `signal` to the process `pid` and says what came of it.
-pub async fn send(session: &Session, connections: &Connections, pid: i32, signal: Signal) -> laravel::Result<Redirect> {
+pub async fn send(session: &Session, connections: &Connections, pid: i32, signal: Signal) -> laravel::Result<Response> {
     let client = connections.current(session).await?.client(None).await?;
     let outcome = monitor::signal(&client, pid, signal)
         .await
         .map_err(|error| refused(error, "form"))?;
 
     match outcome {
-        Outcome::Sent => toast::success(&match signal {
-            Signal::Cancel => format!("Se pidió cancelar la consulta del proceso {pid}."),
-            Signal::Terminate => format!("Se pidió terminar la sesión del proceso {pid}."),
-        })?,
-        Outcome::Gone => toast::error(&format!("El proceso {pid} ya había terminado."))?,
+        Outcome::Sent => {
+            toast::success(&match signal {
+                Signal::Cancel => format!("Se pidió cancelar la consulta del proceso {pid}."),
+                Signal::Terminate => format!("Se pidió terminar la sesión del proceso {pid}."),
+            })?;
+
+            Ok(Redirect::back().into_response())
+        }
+        Outcome::Gone => {
+            toast::error(&format!("El proceso {pid} ya había terminado."))?;
+
+            Ok(middleware::refused(Redirect::back()))
+        }
         Outcome::Own => invalid!(form => "Esa es la conexión con la que se está haciendo esta petición."),
     }
-
-    Ok(Redirect::back())
 }
 
 /// `pg_terminate_backend`.
@@ -100,6 +108,6 @@ pub async fn destroy(
     session: Session,
     connections: Inject<Connections>,
     Params(pid): Params<i32>,
-) -> laravel::Result<Redirect> {
+) -> laravel::Result<Response> {
     send(&session, &connections, pid, Signal::Terminate).await
 }

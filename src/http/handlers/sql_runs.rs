@@ -3,11 +3,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use laravel::config::Section;
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 use pg_engine::Error;
 use pg_engine::sql::{DEFAULT_ROWS, Limits, Report, Risk};
 use serde::{Deserialize, Serialize};
 
+use crate::audit::{self, Actor};
+use crate::config::pgweb::Pgweb;
 use crate::connections::{self, Connections, describe, tab_id};
 use crate::http::postgres::message;
 use crate::models::{QueryHistory, Run as HistoryRun};
@@ -70,10 +74,11 @@ pub enum Reply {
 pub async fn store(
     session: Session,
     connections: Inject<Connections>,
+    config: Section<Pgweb>,
     Params(database): Params<String>,
-    Valid(form): Valid<RunForm>,
+    input: ValidRequest<RunForm>,
 ) -> laravel::Result<Json<Reply>> {
-    let run: Run = serde_json::from_str(&form.payload).map_err(|_| laravel::abort(422))?;
+    let run: Run = serde_json::from_str(&input.payload).map_err(|_| laravel::abort(422))?;
     let tab = tab_id(&run.tab)?;
     let active = connections.on_database(&session, &database).await?;
     let editor = match active.editor(tab, &database).await {
@@ -117,6 +122,15 @@ pub async fn store(
     match ran {
         Ok(Some(report)) => {
             if !report.results.is_empty() {
+                if let Some(actor) = Actor::of(&session, &connections) {
+                    let succeeded = report.results.iter().all(|result| result.error.is_none());
+                    let mut event = actor.did(input.request().ip(), "Ejecutar SQL", succeeded);
+
+                    event.target.clone_from(&database);
+                    event.detail = audit::statements(report.results.iter().map(|result| result.verb.as_str()));
+                    audit::record(&config, event).await;
+                }
+
                 let entry = HistoryRun {
                     connection: connections::view(&session)
                         .map(|view| format!("{}@{}:{}", view.user, view.host, view.port))

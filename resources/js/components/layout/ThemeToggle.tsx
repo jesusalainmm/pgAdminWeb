@@ -23,7 +23,7 @@ export default function ThemeToggle({ onBar = false, className }: { onBar?: bool
     const current = OPTIONS.find((option) => option.value === appearance) ?? OPTIONS[2];
 
     return (
-        <Menu as="div" className={clsx('relative', className)}>
+        <Menu as="div" className={className}>
             <MenuButton
                 aria-label={`Tema: ${current.label}`}
                 title={`Tema: ${current.label}`}

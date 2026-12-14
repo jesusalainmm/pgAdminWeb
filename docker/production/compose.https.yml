@@ -1,0 +1,29 @@
+# HTTPS con Caddy delante, con certificado automático para PGWEB_DOMAIN. Se suma a compose.yml:
+#
+#   docker compose -f docker/production/compose.yml -f docker/production/compose.https.yml up -d --build
+services:
+    app:
+        # Reachable only through Caddy, which is why whatever proxy calls it can be trusted.
+        ports: !reset []
+        environment:
+            PGWEB_TRUSTED_PROXIES: '*'
+
+    caddy:
+        image: caddy:2-alpine
+        restart: unless-stopped
+        depends_on:
+            - app
+        environment:
+            PGWEB_DOMAIN: ${PGWEB_DOMAIN:?Define PGWEB_DOMAIN en docker/production/.env}
+        ports:
+            - '80:80'
+            - '443:443'
+            - '443:443/udp'
+        volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - caddy_data:/data
+            - caddy_config:/config
+
+volumes:
+    caddy_data:
+    caddy_config:

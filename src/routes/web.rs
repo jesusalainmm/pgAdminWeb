@@ -12,6 +12,7 @@ use crate::http::handlers::{
     sql_changes, sql_completions, sql_explanations, sql_history, sql_runs, sql_sessions, ssh_host_keys, tablespaces,
     tree_databases, tree_objects, tree_schemas,
 };
+use crate::http::handlers::{audit_log, query_builder, query_builder_queries};
 use crate::http::handlers::{
     database_exports, database_imports, downloads, exports, imports, relation_exports, relation_imports,
     schema_exports, sql_exports,
@@ -22,7 +23,6 @@ use crate::http::handlers::{
     relation_triggers, routine_calls, routine_definitions, routines, schema_sequences, schema_views, subscriptions,
     type_attributes, type_values, types, user_mappings,
 };
-use crate::http::handlers::{query_builder, query_builder_queries};
 use crate::http::middleware::{ensure_connected, ensure_root, redirect_if_connected};
 
 pub fn routes(route: &mut Router) {
@@ -371,6 +371,7 @@ pub fn routes(route: &mut Router) {
         );
 
         route.middleware(ensure_root).group(|route| {
+            route.get("/audit", audit_log::index);
             route.get("/connections", connections::index);
             route.post("/connections", connections::store);
             route.put("/connections/{id}", connections::update);

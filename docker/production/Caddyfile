@@ -1,0 +1,7 @@
+{$PGWEB_DOMAIN} {
+	# Only the built assets: compressing pages that carry a token next to request data invites BREACH.
+	@assets path /build/*
+	encode @assets zstd gzip
+
+	reverse_proxy app:8000
+}

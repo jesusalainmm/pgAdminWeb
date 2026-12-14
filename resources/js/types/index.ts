@@ -834,3 +834,16 @@ export interface Diagram {
 
 /** Where each table was left, by `schema/name`, both percent-encoded. */
 export type DiagramPositions = Record<string, [number, number]>;
+
+/** A line of the audit log. */
+export interface AuditEntry {
+    id: number;
+    username: string;
+    ip: string;
+    connection: string;
+    action: string;
+    target: string;
+    detail: string;
+    succeeded: boolean;
+    created_at: string;
+}

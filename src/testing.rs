@@ -26,6 +26,8 @@ pub fn configure() -> ApplicationBuilder {
             ("PGWEB_DEFAULT_HOST", "127.0.0.1"),
             ("PGWEB_ALLOWED_LOGIN_HOSTS", "127.0.0.1"),
             ("PGWEB_ALLOWED_PROFILE_HOSTS", ""),
+            ("PGWEB_AUDIT", "false"),
+            ("PGWEB_TRUSTED_PROXIES", ""),
             ("PGWEB_ROOT_ROLES", ""),
             ("QUEUE_CONNECTION", "sync"),
             ("SESSION_DRIVER", "memory"),

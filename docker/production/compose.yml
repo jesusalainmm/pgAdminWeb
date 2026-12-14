@@ -1,0 +1,30 @@
+# PostgreAdmin en producción, una sola instancia. La guía completa está en docs/despliegue.md.
+#
+#   cp docker/production/env.example docker/production/.env     # y complétalo
+#   docker compose -f docker/production/compose.yml up -d --build
+name: pgadminweb-prod
+
+services:
+    app:
+        build:
+            context: ../..
+        image: pgadminweb:latest
+        restart: unless-stopped
+        env_file: .env
+        ports:
+            # Only this machine reaches it. Put TLS in front (compose.https.yml) before opening it any further.
+            - '${PGWEB_BIND:-127.0.0.1}:${PGWEB_PORT:-8000}:8000'
+        volumes:
+            - storage:/app/storage
+        # Lets the app reach a PostgreSQL on this machine as host.docker.internal.
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+        read_only: true
+        tmpfs:
+            - /tmp
+        cap_drop: [ALL]
+        security_opt:
+            - no-new-privileges:true
+
+volumes:
+    storage:

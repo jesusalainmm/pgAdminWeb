@@ -206,6 +206,15 @@ impl ActiveConnection {
         lock(&self.last_used).elapsed()
     }
 
+    /// Closes the pooled connections left unused that long, and returns how many. Every database the tree opened
+    /// keeps some, while the server has a limited number to give.
+    pub fn trim(&self, unused_for: Duration) -> usize {
+        lock(&self.pools)
+            .values()
+            .map(|(pool, _)| pool.retain(|_, metrics| metrics.last_used() < unused_for).removed.len())
+            .sum()
+    }
+
     /// Closes every pool and editor. Connections that are in use close when their request ends.
     pub fn close(&self) {
         lock(&self.editors).clear();
@@ -296,6 +305,14 @@ impl Registry {
         if let Some(connection) = lock(&self.connections).remove(session) {
             connection.close();
         }
+    }
+
+    /// `ActiveConnection::trim` on every session.
+    pub fn trim(&self, unused_for: Duration) -> usize {
+        lock(&self.connections)
+            .values()
+            .map(|connection| connection.trim(unused_for))
+            .sum()
     }
 
     /// Closes the connections nobody has used for `max_idle`, and returns how many that was.

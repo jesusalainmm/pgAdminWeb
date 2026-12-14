@@ -6,9 +6,10 @@ use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 use pg_engine::{ActiveConnection, SslMode};
 
+use crate::audit::{self, Actor};
 use crate::config::pgweb::Pgweb;
 use crate::connections::{self, ConnectionView, Connections, Login};
-use crate::models::Account;
+use crate::models::{Account, AuditEvent};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -81,9 +82,23 @@ pub async fn store(
     let active = match ActiveConnection::open(params.clone()).await {
         Ok(active) => active,
         Err(error) => {
-            rate_limit::hit(&key, limit).await?;
+            let reason = connections::describe(&error);
 
-            invalid!(username => connections::describe(&error));
+            rate_limit::hit(&key, limit).await?;
+            audit::record(
+                &config,
+                AuditEvent {
+                    server: format!("{}:{}", login.host, login.port),
+                    username: login.user.clone(),
+                    ip: input.request().ip().to_string(),
+                    action: "Intento de inicio de sesión fallido".to_owned(),
+                    detail: reason.clone(),
+                    ..AuditEvent::default()
+                },
+            )
+            .await;
+
+            invalid!(username => reason);
         }
     };
 
@@ -109,12 +124,21 @@ pub async fn store(
 
     connections.sign_in(&session, &login, active, &view, root, account.map(|account| account.id))?;
     rate_limit::clear(&key).await?;
+    // Whatever another sign-in left in this browser's history stays unreadable.
+    inertia::clear_history()?;
+
+    if let Some(actor) = Actor::of(&session, &connections) {
+        let ip = input.request().ip();
+
+        audit::record(&config, actor.did(ip, "Inició sesión", true)).await;
+    }
 
     Ok(redirect!(super::home::show))
 }
 
 pub async fn destroy(session: Session, connections: Inject<Connections>) -> laravel::Result<Redirect> {
     connections.sign_out(&session)?;
+    inertia::clear_history()?;
 
     Ok(redirect!(create))
 }

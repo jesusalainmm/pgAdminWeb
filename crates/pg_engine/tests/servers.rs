@@ -332,6 +332,23 @@ async fn the_registry_keeps_one_connection_per_session_and_a_pool_per_database()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn unused_connections_are_closed_and_opened_again_when_needed() {
+    for server in servers() {
+        let active = ActiveConnection::open(server.params.clone()).await.unwrap();
+        let in_use = active.client(Some("app_db")).await.unwrap();
+
+        assert_eq!(active.trim(Duration::from_secs(3600)), 0, "{}", server.label);
+        // The one a request holds is left alone; the one `open` kept in the pool goes.
+        assert_eq!(active.trim(Duration::ZERO), 1, "{}", server.label);
+        assert!(in_use.simple_query("SELECT 1").await.is_ok(), "{}", server.label);
+
+        drop(in_use);
+        assert_eq!(active.trim(Duration::ZERO), 1, "{}", server.label);
+        assert!(active.client(None).await.is_ok(), "{}", server.label);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_pool_serves_several_requests_at_once() {
     for server in servers() {
         let connection = Arc::new(ActiveConnection::open(server.params.clone()).await.unwrap());

@@ -1,34 +1,63 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# PostgreAdmin
 
-## About Laravel
+Gestor web de PostgreSQL 17, 18 y 19, con la forma de trabajar de phpMyAdmin y parte de lo que ofrece pgAdmin.
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+Se entra con un usuario de PostgreSQL: no hay cuentas propias de la aplicación. Los permisos son los que ese rol tiene en el servidor.
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+## Qué hace
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Árbol de bases, esquemas y objetos; estructura, datos y operaciones de cada nivel.
+- Examinar, insertar, editar (también en la propia celda) y buscar filas, con ayuda para las claves foráneas.
+- Editor SQL con autocompletado, transacciones, `EXPLAIN`, historial y marcadores.
+- Importar CSV y SQL; exportar a CSV, JSON, `INSERT` y `pg_dump`.
+- Vistas, funciones, secuencias, tipos, triggers, seguridad por filas, particiones, replicación y datos externos.
+- Actividad del servidor, diagrama de relaciones y constructor de consultas.
+- Conexiones guardadas a otros servidores, con SSL y túnel SSH (usuarios root).
+- Auditoría opcional, tema claro u oscuro y uso desde móvil.
 
-## Learning Laravel
+## Documentación
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+- [Guía de usuario](docs/guia-de-usuario.md)
+- [Despliegue en producción](docs/despliegue.md)
 
-## Code of Conduct
+## Desarrollo
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Requisitos: Rust 1.99 o superior, Node 22.18 o superior, Docker (para los servidores de prueba) y, para los volcados completos, `pg_dump` 19.
 
-## Security Vulnerabilities
+```bash
+cp .env.example .env
+cargo run -- key:generate
+npm ci
+cargo run -- migrate
+docker compose -f docker/compose.yml up -d --wait
+npm run dev
+```
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+La aplicación queda en <http://localhost:8081>. Los servidores de prueba escuchan solo en la propia máquina; sus puertos y usuarios están en [docker/compose.yml](docker/compose.yml).
 
-## License
+| Orden | Qué comprueba |
+|---|---|
+| `cargo test --workspace` | Motor y aplicación contra los servidores de prueba |
+| `cargo test --workspace --lib` | Solo las pruebas unitarias, sin servidores |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Lint de Rust |
+| `cargo fmt` | Formato de Rust |
+| `npm run check` y `npm run types:check` | Lint, formato y tipos del frontend |
+| `npm run build` | Recursos de producción |
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Con `PGWEB_TEST_PG_URL=postgres://…` las pruebas se ejecutan contra un solo servidor.
+
+### Organización
+
+| Carpeta | Contenido |
+|---|---|
+| `crates/pg_engine` | Todo lo que habla con los PostgreSQL administrados. No depende del framework web. |
+| `src` | Capa web: rutas, handlers, middleware y modelos de la base interna |
+| `resources/js` | Interfaz (Inertia, React, TypeScript, Tailwind) |
+| `database/migrations` | Base interna SQLite |
+| `docker` | Servidores de prueba y despliegue |
+
+Las decisiones de diseño y las reglas que sorprenden están en [CLAUDE.md](CLAUDE.md). El framework es [Laravel para Rust](https://laravel.com/rust/docs).
+
+## Licencia
+
+[Apache 2.0](LICENSE).

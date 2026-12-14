@@ -25,6 +25,9 @@ const ACCOUNT: &str = "pg.account";
 const EPOCH: &str = "pg.epoch";
 const VIEW: &str = "pg.view";
 
+/// Pooled connections unused for this long are closed, even while their session goes on.
+const CLOSE_UNUSED_AFTER: Duration = Duration::from_secs(5 * 60);
+
 /// The credentials a user typed on the login form.
 #[derive(Serialize, Deserialize)]
 pub struct Login {
@@ -157,6 +160,8 @@ impl Connections {
                 tick.tick().await;
 
                 let closed = sweep.reap_idle(max_idle);
+
+                sweep.trim(CLOSE_UNUSED_AFTER);
 
                 if closed > 0 {
                     tracing::info!(closed, "Closed idle server connections");

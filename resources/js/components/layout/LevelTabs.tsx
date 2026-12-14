@@ -155,7 +155,9 @@ function Tabs({ tabs, active, nav }: { tabs: TabDef[]; active: string; nav: Nav 
 
 /** The tabs of the level the page belongs to. Pages outside the hierarchy (connections, errors) have none. */
 export default function LevelTabs({ nav }: { nav: Nav | undefined }) {
-    const entry = pageEntry(usePage().component, nav);
+    const { component, props } = usePage();
+    const entry = pageEntry(component, nav);
+    const audit = props.isRoot && props.auditing;
 
     if (!entry) {
         return null;
@@ -163,7 +165,8 @@ export default function LevelTabs({ nav }: { nav: Nav | undefined }) {
 
     const here = nav ?? { database: '' };
     const tabs = TABS[entry.level].filter(
-        (tab) => !tab.kinds || (here.kind !== undefined && tab.kinds.includes(here.kind)),
+        (tab) =>
+            (!tab.rootAudit || audit) && (!tab.kinds || (here.kind !== undefined && tab.kinds.includes(here.kind))),
     );
 
     return <Tabs key={entry.level} tabs={tabs} active={entry.tab} nav={here} />;

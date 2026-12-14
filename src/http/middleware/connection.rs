@@ -24,6 +24,7 @@ pub async fn ensure_connected(
             // The password changed, or the role was dropped, since the user signed in.
             Some(PgError::Db(db)) if matches!(db.code.as_str(), "28P01" | "28000") => {
                 connections.sign_out(&session)?;
+                inertia::clear_history()?;
                 toast::error("Tu sesión de PostgreSQL ya no es válida. Inicia sesión de nuevo.")?;
 
                 Ok(redirect!(sessions::create).into_response())

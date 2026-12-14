@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use laravel::config::Section;
+use laravel::http::{IntoResponse, Response};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -8,6 +9,7 @@ use laravel::validation::{InvalidInput, invalid};
 
 use crate::config::pgweb::Pgweb;
 use crate::connections::{self, Connections, Target};
+use crate::http::middleware;
 use crate::models::{ConnectionProfile, ConnectionSpec, SshSpec};
 
 #[laravel::input(fills = ConnectionProfile)]
@@ -411,17 +413,17 @@ pub async fn update(
     Ok(Redirect::back())
 }
 
-pub async fn destroy(session: Session, Params(id): Params<i64>) -> laravel::Result<Redirect> {
+pub async fn destroy(session: Session, Params(id): Params<i64>) -> laravel::Result<Response> {
     let profile = owned(&session, id).await?;
 
     if connections::active_target(&session) == Target::Profile(profile.id) {
         crate::http::toast::error("No puedes eliminar la conexión activa. Cambia a otra primero.")?;
 
-        return Ok(Redirect::back());
+        return Ok(middleware::refused(Redirect::back()));
     }
 
     profile.delete().await?;
     crate::http::toast::success("Conexión eliminada.")?;
 
-    Ok(Redirect::back())
+    Ok(Redirect::back().into_response())
 }

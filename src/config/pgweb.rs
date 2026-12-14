@@ -34,6 +34,19 @@ pub struct Pgweb {
     /// The largest file that can be imported, in megabytes.
     #[env("PGWEB_MAX_IMPORT_MB", default = 64)]
     pub max_import_mb: u64,
+
+    /// Addresses or networks of the reverse proxies in front of the app, whose `X-Forwarded-*` headers are believed.
+    /// `*` trusts whoever calls, which is only safe when nothing but the proxy can reach the app.
+    #[env("PGWEB_TRUSTED_PROXIES", separator = ",")]
+    pub trusted_proxies: Vec<String>,
+
+    /// Keeps a record of sign-ins and of what changes data, which root users of a server can read.
+    #[env("PGWEB_AUDIT", default = false)]
+    pub audit: bool,
+
+    /// Days an audit entry is kept.
+    #[env("PGWEB_AUDIT_DAYS", default = 90)]
+    pub audit_days: u64,
 }
 
 /// The most an upload may weigh whatever `PGWEB_MAX_IMPORT_MB` says: an import is held in memory while it runs.
@@ -86,6 +99,9 @@ mod tests {
             idle_minutes: 30,
             pg_dump: None,
             max_import_mb: 64,
+            trusted_proxies: vec![],
+            audit: false,
+            audit_days: 90,
         }
     }
 

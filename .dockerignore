@@ -1,0 +1,21 @@
+# Only what the image needs goes into the build context, so a file with secrets can't slip in by having a name
+# nobody thought of.
+*
+!.cargo/config.toml
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!crates
+!database
+!src
+!resources
+!public/favicon.ico
+!package.json
+!package-lock.json
+!vite.config.ts
+!tsconfig.json
+!docker/production/*.sh
+
+crates/*/tests
+**/.env*
+**/*.sqlite*

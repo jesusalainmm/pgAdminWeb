@@ -1,6 +1,7 @@
 pub mod active_connection;
 pub mod activity;
 pub mod activity_cancellations;
+pub mod audit_log;
 pub mod connection_copies;
 pub mod connection_tests;
 pub mod connections;

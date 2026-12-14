@@ -1,3 +1,4 @@
+use laravel::http::Response;
 use laravel::prelude::*;
 use pg_engine::monitor::Signal;
 
@@ -9,6 +10,6 @@ pub async fn store(
     session: Session,
     connections: Inject<Connections>,
     Params(pid): Params<i32>,
-) -> laravel::Result<Redirect> {
+) -> laravel::Result<Response> {
     activity::send(&session, &connections, pid, Signal::Cancel).await
 }

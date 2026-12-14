@@ -1,5 +1,6 @@
 import {
     faBolt,
+    faClipboardList,
     faCircleInfo,
     faCode,
     faDatabase,
@@ -175,6 +176,8 @@ export interface TabDef {
     href?: (nav: Nav) => string;
     /** The kinds of object that have this tab. Without it, all of them. */
     kinds?: string[];
+    /** Only for root users, while the audit log is on. */
+    rootAudit?: boolean;
 }
 
 /** The tabs of each level, as phpMyAdmin lays them out. The ones without `href` are still to be built. */
@@ -188,6 +191,7 @@ export const TABS: Record<Level, TabDef[]> = {
         },
         { id: 'sql', label: 'SQL', icon: faCode, href: () => urls.serverSql() },
         { id: 'activity', label: 'Actividad', icon: faBolt, href: () => '/activity' },
+        { id: 'audit', label: 'Auditoría', icon: faClipboardList, href: () => '/audit', rootAudit: true },
         { id: 'roles', label: 'Roles', icon: faUserGroup, href: () => '/roles' },
         {
             id: 'settings',
@@ -344,6 +348,7 @@ export const TABS: Record<Level, TabDef[]> = {
 export const PAGE_LEVELS: Record<string, { level: Level; tab: string }> = {
     Home: { level: 'server', tab: 'databases' },
     'Activity/Index': { level: 'server', tab: 'activity' },
+    'Audit/Index': { level: 'server', tab: 'audit' },
     'Roles/Index': { level: 'server', tab: 'roles' },
     'Settings/Index': { level: 'server', tab: 'settings' },
     'Extensions/Index': { level: 'server', tab: 'extensions' },

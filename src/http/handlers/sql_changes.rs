@@ -2,12 +2,14 @@
 
 use std::sync::Arc;
 
+use laravel::http::{IntoResponse, Response};
 use laravel::prelude::*;
 use pg_engine::sql::{CellChange, Changed};
 use serde::{Deserialize, Serialize};
 
 use super::sql_runs::{RunForm, reason};
 use crate::connections::{Connections, tab_id};
+use crate::http::middleware;
 
 #[derive(Deserialize)]
 struct Request {
@@ -36,8 +38,8 @@ pub enum Reply {
     },
 }
 
-fn refused(error: impl Into<String>) -> Json<Reply> {
-    Json(Reply::Refused { error: error.into() })
+fn refused(error: impl Into<String>) -> Response {
+    middleware::refused(Json(Reply::Refused { error: error.into() }))
 }
 
 pub async fn store(
@@ -45,7 +47,7 @@ pub async fn store(
     connections: Inject<Connections>,
     Params(database): Params<String>,
     Valid(form): Valid<RunForm>,
-) -> laravel::Result<Json<Reply>> {
+) -> laravel::Result<Response> {
     let request: Request = serde_json::from_str(&form.payload).map_err(|_| laravel::abort(422))?;
     let tab = tab_id(&request.tab)?;
     let active = connections.on_database(&session, &database).await?;
@@ -68,8 +70,8 @@ pub async fn store(
     let changed = tokio::spawn(async move { runner.change(change).await }).await?;
 
     Ok(match changed {
-        Ok(Some(changed)) => Json(Reply::Saved { changed }),
-        Ok(None) => Json(Reply::Busy),
+        Ok(Some(changed)) => Json(Reply::Saved { changed }).into_response(),
+        Ok(None) => middleware::refused(Json(Reply::Busy)),
         Err(error) => refused(reason(error)?),
     })
 }

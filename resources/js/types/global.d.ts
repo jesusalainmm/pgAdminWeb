@@ -9,6 +9,7 @@ declare module '@inertiajs/core' {
             connection: ConnectionView | null;
             isRoot: boolean;
             epoch: string | null;
+            auditing: boolean;
         };
         flashDataType: {
             toast?: Toast;
