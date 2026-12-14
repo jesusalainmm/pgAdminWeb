@@ -697,3 +697,37 @@ async fn lists_tablespaces_encodings_and_collations() {
         assert_eq!(literal_percent.total, 0, "{}: % is text, not a wildcard", server.label);
     }
 }
+
+/// `pg_database_size` fails for a database dropped while the query that asks for it runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_databases_survives_one_being_dropped_meanwhile() {
+    for server in servers() {
+        let admin = open(&server.params).await;
+        let reader = open(&server.params).await;
+        let name = format!("pgweb_vanishing_{}", std::process::id());
+        let new = NewDatabase {
+            name: name.clone(),
+            ..NewDatabase::default()
+        };
+        let churn = async {
+            for _ in 0..20 {
+                databases::create(&admin, &new).await.unwrap();
+                databases::remove(&admin, &name, true).await.unwrap();
+            }
+        };
+        let read = async {
+            loop {
+                databases::list(&reader).await.expect("listing");
+                databases::get(&reader, "postgres")
+                    .await
+                    .expect("reading one")
+                    .expect("postgres is there");
+            }
+        };
+
+        tokio::select! {
+            () = churn => {}
+            () = read => {}
+        }
+    }
+}

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use tokio_postgres::error::SqlState;
 
 use super::encodings;
 use crate::connect::Client;
@@ -42,20 +43,36 @@ const LIST_SQL: &str = "
            d.datconnlimit,
            d.datistemplate,
            d.datallowconn,
-           pg_catalog.has_database_privilege(d.oid, 'CONNECT'),
+           COALESCE(pg_catalog.has_database_privilege(d.oid, 'CONNECT'), false),
            CASE WHEN pg_catalog.has_database_privilege(d.oid, 'CONNECT') THEN pg_catalog.pg_database_size(d.oid) END,
            COALESCE(s.numbackends, 0),
            pg_catalog.shobj_description(d.oid, 'pg_database')
       FROM pg_catalog.pg_database d
       JOIN pg_catalog.pg_tablespace t ON t.oid = d.dattablespace
       LEFT JOIN pg_catalog.pg_stat_database s ON s.datid = d.oid
+     WHERE $1::text IS NULL OR d.datname = $1
      ORDER BY d.datname";
+
+/// How often the listing is read again when a database vanishes under it.
+const RETRIES: u32 = 5;
 
 /// Every database, templates included: the server page decides whether to show them.
 pub async fn list(client: &Client) -> Result<Vec<DatabaseEntry>> {
-    Ok(client
-        .query(LIST_SQL, &[])
-        .await?
+    read(client, None).await
+}
+
+/// `pg_database_size` looks at the current catalog, not at the query's snapshot, so it fails (`42704`) when a
+/// database is dropped while the sizes are being added up. Reading again no longer sees that database.
+async fn read(client: &Client, name: Option<&str>) -> Result<Vec<DatabaseEntry>> {
+    let mut attempts = 1;
+    let rows = loop {
+        match client.query(LIST_SQL, &[&name]).await {
+            Err(error) if attempts < RETRIES && error.code() == Some(&SqlState::UNDEFINED_OBJECT) => attempts += 1,
+            result => break result?,
+        }
+    };
+
+    Ok(rows
         .iter()
         .map(|row| DatabaseEntry {
             name: row.get(0),
@@ -251,7 +268,7 @@ pub async fn remove(client: &Client, name: &str, force: bool) -> Result<()> {
 
 /// One database of the server, or `None` if there is none with that name.
 pub async fn get(client: &Client, name: &str) -> Result<Option<DatabaseEntry>> {
-    Ok(list(client).await?.into_iter().find(|entry| entry.name == name))
+    Ok(read(client, Some(name)).await?.pop())
 }
 
 /// `ALTER DATABASE ... RENAME` can't run from a session that is connected to the database, and the server refuses

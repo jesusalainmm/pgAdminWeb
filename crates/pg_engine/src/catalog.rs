@@ -139,7 +139,7 @@ pub struct RelationInfo {
 }
 
 const CONNECTABLE: &str =
-    "d.datallowconn AND NOT d.datistemplate AND pg_catalog.has_database_privilege(d.datname, 'CONNECT')";
+    "d.datallowconn AND NOT d.datistemplate AND pg_catalog.has_database_privilege(d.oid, 'CONNECT')";
 
 /// The databases a user can open, without templates.
 pub async fn databases(client: &Client) -> Result<Vec<String>> {
