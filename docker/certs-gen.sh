@@ -15,3 +15,6 @@ openssl req -new -nodes -newkey rsa:2048 -subj "/CN=certuser" -keyout client.key
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 -out client.crt
 
 rm -f server.csr server.ext client.csr ca.srl
+
+# openssl writes keys as 0600 root, and the tests read this one from the host as an ordinary user (Linux, CI).
+chmod 644 client.key
