@@ -900,6 +900,7 @@ async fn a_table_is_created_whole_or_not_at_all() {
             ],
             primary_key: names(&["id"]),
             comment: Some("it's new".to_owned()),
+            partition_by: None,
         };
 
         tables::create(&mut client, "shop", &table).await.unwrap();
@@ -972,7 +973,7 @@ async fn a_table_is_created_whole_or_not_at_all() {
             name: name.to_owned(),
             columns,
             primary_key: names(key),
-            comment: None,
+            ..NewTable::default()
         };
 
         assert!(invalid(tables::create(&mut client, "shop", &attempt("bad", vec![], &[])).await).contains("column"));

@@ -33,6 +33,22 @@ pub struct DbError {
     pub position: Option<u32>,
 }
 
+impl DbError {
+    /// Blots out a secret the server repeated in what it said.
+    pub(crate) fn redact(&mut self, secret: &str) {
+        if secret.is_empty() {
+            return;
+        }
+
+        for text in [Some(&mut self.message), self.detail.as_mut(), self.hint.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            *text = text.replace(secret, "•••");
+        }
+    }
+}
+
 impl From<tokio_postgres::Error> for Error {
     fn from(error: tokio_postgres::Error) -> Self {
         match error.as_db_error() {

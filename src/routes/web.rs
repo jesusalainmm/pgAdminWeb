@@ -15,6 +15,12 @@ use crate::http::handlers::{
     database_exports, database_imports, downloads, exports, imports, relation_exports, relation_imports,
     schema_exports, sql_exports,
 };
+use crate::http::handlers::{
+    domain_constraints, domains, foreign_imports, foreign_servers, publications, relation_definitions,
+    relation_partitions, relation_policies, relation_refreshes, relation_security, relation_sequences,
+    relation_triggers, routine_calls, routine_definitions, routines, schema_sequences, schema_views, subscriptions,
+    type_attributes, type_values, types, user_mappings,
+};
 use crate::http::middleware::{ensure_connected, ensure_root, redirect_if_connected};
 
 pub fn routes(route: &mut Router) {
@@ -156,6 +162,108 @@ pub fn routes(route: &mut Router) {
             .post(
                 "/databases/{database}/schemas/{schema}/{kind}/{name}/maintenance",
                 relation_maintenance::store,
+            )
+            .middleware(Timeout::after(10.minutes()));
+
+        // Attaching a partition, refreshing a materialized view and the like read every row they concern.
+        route.put(&format!("{base}/definition"), relation_definitions::update);
+        route
+            .post(&format!("{base}/refreshes"), relation_refreshes::store)
+            .middleware(Timeout::after(10.minutes()));
+        route.put(&format!("{base}/sequence"), relation_sequences::update);
+        route.post(&format!("{base}/triggers"), relation_triggers::store);
+        route.put(&format!("{base}/triggers/{{trigger}}"), relation_triggers::update);
+        route.delete(&format!("{base}/triggers/{{trigger}}"), relation_triggers::destroy);
+        route.put(&format!("{base}/security"), relation_security::update);
+        route.post(&format!("{base}/policies"), relation_policies::store);
+        route.put(&format!("{base}/policies/{{policy}}"), relation_policies::update);
+        route.delete(&format!("{base}/policies/{{policy}}"), relation_policies::destroy);
+        route
+            .post(&format!("{base}/partitions"), relation_partitions::store)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .delete(&format!("{base}/partitions"), relation_partitions::destroy)
+            .middleware(Timeout::after(10.minutes()));
+        route.post("/databases/{database}/schemas/{schema}/views", schema_views::store);
+        route.post(
+            "/databases/{database}/schemas/{schema}/sequences",
+            schema_sequences::store,
+        );
+
+        route.get("/databases/{database}/routines", routines::index);
+        route.post("/databases/{database}/routines", routines::store);
+        route.get("/databases/{database}/routines/create", routines::create);
+        route.get("/databases/{database}/routines/{routine}", routines::show);
+        route.put("/databases/{database}/routines/{routine}", routines::update);
+        route.delete("/databases/{database}/routines/{routine}", routines::destroy);
+        route.put(
+            "/databases/{database}/routines/{routine}/definition",
+            routine_definitions::update,
+        );
+        route.get("/databases/{database}/routines/{routine}/call", routine_calls::show);
+
+        let data_type = "/databases/{database}/types/{data_type}";
+
+        route.get("/databases/{database}/types", types::index);
+        route.post("/databases/{database}/types", types::store);
+        route.get(data_type, types::show);
+        route.put(data_type, types::update);
+        route.delete(data_type, types::destroy);
+        route.post(&format!("{data_type}/values"), type_values::store);
+        route.put(&format!("{data_type}/values"), type_values::update);
+        route.post(&format!("{data_type}/attributes"), type_attributes::store);
+        route.delete(&format!("{data_type}/attributes"), type_attributes::destroy);
+        route.put(&format!("{data_type}/domain"), domains::update);
+        route
+            .post(&format!("{data_type}/domain/constraints"), domain_constraints::store)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .put(&format!("{data_type}/domain/constraints"), domain_constraints::update)
+            .middleware(Timeout::after(10.minutes()));
+        route.delete(&format!("{data_type}/domain/constraints"), domain_constraints::destroy);
+
+        route.get("/databases/{database}/replication", publications::index);
+        route.post("/databases/{database}/publications", publications::store);
+        route.put("/databases/{database}/publications/{publication}", publications::update);
+        route.delete(
+            "/databases/{database}/publications/{publication}",
+            publications::destroy,
+        );
+        // A subscription talks to another server, which may be slow to answer.
+        route
+            .post("/databases/{database}/subscriptions", subscriptions::store)
+            .middleware(Timeout::after(2.minutes()));
+        route
+            .put(
+                "/databases/{database}/subscriptions/{subscription}",
+                subscriptions::update,
+            )
+            .middleware(Timeout::after(2.minutes()));
+        route
+            .delete(
+                "/databases/{database}/subscriptions/{subscription}",
+                subscriptions::destroy,
+            )
+            .middleware(Timeout::after(2.minutes()));
+
+        route.get("/databases/{database}/foreign", foreign_servers::index);
+        route.post("/databases/{database}/foreign-servers", foreign_servers::store);
+        route.delete(
+            "/databases/{database}/foreign-servers/{server}",
+            foreign_servers::destroy,
+        );
+        route.post(
+            "/databases/{database}/foreign-servers/{server}/mappings",
+            user_mappings::store,
+        );
+        route.delete(
+            "/databases/{database}/foreign-servers/{server}/mappings",
+            user_mappings::destroy,
+        );
+        route
+            .post(
+                "/databases/{database}/foreign-servers/{server}/imports",
+                foreign_imports::store,
             )
             .middleware(Timeout::after(10.minutes()));
 

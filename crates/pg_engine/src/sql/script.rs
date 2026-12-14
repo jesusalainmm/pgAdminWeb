@@ -61,6 +61,13 @@ pub struct Statement<'a> {
     parts: Vec<Part>,
 }
 
+impl Statement<'_> {
+    /// Whether it starts with these words, in lower case, whatever comments are between them.
+    pub(crate) fn starts_with(&self, words: &[&str]) -> bool {
+        self.parts.len() >= words.len() && self.parts.iter().zip(words).all(|(part, word)| part.is(word))
+    }
+}
+
 /// The statements of a script, as `psql` would cut them: at each `;` that isn't inside a string, a comment,
 /// parentheses or the `BEGIN ATOMIC ... END` body of a function.
 pub fn split(script: &str, backslashes: bool) -> Vec<Statement<'_>> {

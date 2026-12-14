@@ -11,7 +11,7 @@ import { Link } from '@inertiajs/react';
 import clsx from 'clsx';
 import { useEffect, useState, type ReactNode } from 'react';
 import { urls } from '../../lib/navigation';
-import { KIND_LABELS, RELATION_KINDS, type Kind, type Nav } from '../../types';
+import { KIND_LABELS, RELATION_KINDS, type Kind, type Nav, type ObjectEntry } from '../../types';
 import { KIND_ICONS } from './icons';
 import { key, type Branch, type NavTreeController } from './useNavTree';
 
@@ -116,6 +116,19 @@ function Status<T>({
     return branch.items.length === 0 ? <Note level={level}>{empty}</Note> : null;
 }
 
+/** Where a click on an object of the tree goes: routines and types are addressed by their OID. */
+function objectUrl(database: string, schema: string, kind: Kind, entry: ObjectEntry): string {
+    if (kind === 'functions' || kind === 'procedures') {
+        return urls.routine(database, entry.id ?? 0);
+    }
+
+    if (kind === 'types' || kind === 'domains') {
+        return urls.type(database, entry.id ?? 0);
+    }
+
+    return urls.relationHome(database, schema, kind, entry.name);
+}
+
 function Folder({
     tree,
     nav,
@@ -200,19 +213,12 @@ function Folder({
                                 nav.object === entry.name;
 
                             return (
-                                <li key={`${entry.name}\u0000${entry.detail ?? ''}`}>
+                                <li key={`${entry.name}\u0000${entry.detail ?? ''}\u0000${entry.id ?? ''}`}>
                                     <Row level={4} expandable={false} current={current}>
-                                        {isRelation ? (
+                                        {isRelation || entry.id !== null ? (
                                             <Link
-                                                href={urls.relationHome(database, schema, kind, entry.name)}
+                                                href={objectUrl(database, schema, kind, entry)}
                                                 aria-current={current ? 'page' : undefined}
-                                                className="min-w-0 flex-1 truncate py-1"
-                                                title={entry.name}
-                                            >
-                                                {entry.name}
-                                            </Link>
-                                        ) : (
-                                            <span
                                                 className="min-w-0 flex-1 truncate py-1"
                                                 title={`${entry.name}${entry.detail ?? ''}`}
                                             >
@@ -222,6 +228,10 @@ function Folder({
                                                         {entry.detail}
                                                     </span>
                                                 )}
+                                            </Link>
+                                        ) : (
+                                            <span className="min-w-0 flex-1 truncate py-1" title={entry.name}>
+                                                {entry.name}
                                             </span>
                                         )}
                                     </Row>

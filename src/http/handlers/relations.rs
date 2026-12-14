@@ -3,8 +3,10 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use pg_engine::catalog::{self, RelationInfo};
 use pg_engine::design::indexes;
+use pg_engine::objects::{partitions, policies, triggers, views};
 use pg_engine::operations::{self, Changes};
 use pg_engine::relations::{self, Target};
+use pg_engine::server::roles;
 use pg_engine::structure;
 use pg_engine::{Client, schemas};
 use serde_json::json;
@@ -29,7 +31,8 @@ pub async fn find_table(client: &Client, schema: &str, kind: &str, name: &str) -
     find(client, schema, kind, name).await
 }
 
-/// Columns, indexes, constraints and triggers of a table, view, materialized view, foreign table or sequence.
+/// Columns, indexes, constraints and triggers of a table, view, materialized view, foreign table or sequence, with
+/// the query of a view and the row security and partitions of a table.
 pub async fn show(
     session: Session,
     connections: Inject<Connections>,
@@ -40,9 +43,36 @@ pub async fn show(
     let structure = structure::get(&client, &schema, &name)
         .await?
         .ok_or_else(|| laravel::abort(404))?;
+    let table = kind == "tables";
     // What the "new index" dialog offers; only tables can be altered from here.
-    let index_methods = if kind == "tables" {
+    let index_methods = if table {
         indexes::methods(&client).await?
+    } else {
+        Vec::new()
+    };
+    let view = if matches!(kind.as_str(), "views" | "materialized-views") {
+        views::get(&client, &schema, &name).await?
+    } else {
+        None
+    };
+    let security = if table {
+        policies::get(&client, &schema, &name).await?
+    } else {
+        None
+    };
+    let partitioning = if table {
+        partitions::get(&client, &schema, &name).await?
+    } else {
+        None
+    };
+    // Who a policy can name.
+    let roles = if table {
+        roles::names(&client).await?
+    } else {
+        Vec::new()
+    };
+    let trigger_functions = if matches!(kind.as_str(), "tables" | "views" | "foreign-tables") {
+        triggers::functions(&client).await?
     } else {
         Vec::new()
     };
@@ -54,6 +84,11 @@ pub async fn show(
             relation,
             structure,
             index_methods,
+            view,
+            security,
+            partitioning,
+            roles,
+            trigger_functions,
         },
     ))
 }

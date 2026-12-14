@@ -4,6 +4,7 @@ use super::columns::{NewColumn, comment_sql, definition};
 use super::{resolve_type, run};
 use crate::connect::Client;
 use crate::error::{Error, Result};
+use crate::objects::partitions::Strategy;
 use crate::quoting::{quote_ident, quote_literal, quote_qualified};
 
 /// What PostgreSQL itself allows: asking for more is refused before anything is sent.
@@ -16,6 +17,8 @@ pub struct NewTable {
     /// Names of the columns of the primary key, in the order of the key. A column in it can't hold `NULL`.
     pub primary_key: Vec<String>,
     pub comment: Option<String>,
+    /// Makes it a partitioned table: how, and by which of its columns.
+    pub partition_by: Option<(Strategy, Vec<String>)>,
 }
 
 /// `CREATE TABLE`, with the comments of the table and of its columns, in one transaction: a refusal creates nothing.
@@ -54,8 +57,20 @@ pub async fn create(client: &mut Client, schema: &str, new: &NewTable) -> Result
         items.push(format!("PRIMARY KEY ({})", key?.join(", ")));
     }
 
+    let partition = match &new.partition_by {
+        Some((strategy, columns)) => {
+            if columns.is_empty() {
+                return Err(Error::Invalid("say which columns partition the table".to_owned()));
+            }
+
+            let columns: Result<Vec<_>> = columns.iter().map(|name| quote_ident(name)).collect();
+
+            format!(" PARTITION BY {} ({})", strategy.sql(), columns?.join(", "))
+        }
+        None => String::new(),
+    };
     let mut statements = vec![format!(
-        "CREATE TABLE {} ({})",
+        "CREATE TABLE {} ({}){partition}",
         quote_qualified(schema, &new.name)?,
         items.join(", ")
     )];

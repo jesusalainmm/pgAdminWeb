@@ -115,6 +115,8 @@ export interface KindCount {
 export interface ObjectEntry {
     name: string;
     detail: string | null;
+    /** The OID of a routine, type or domain, which is how its page is addressed. */
+    id: number | null;
 }
 
 export interface ObjectPage {
@@ -344,15 +346,16 @@ export interface TableTrigger {
     state: 'enabled' | 'disabled' | 'replica' | 'always';
 }
 
+/** `bigint` values travel as text: they reach further than a JavaScript number. */
 export interface SequenceFacts {
     dataType: string;
-    start: number;
-    min: number;
-    max: number;
-    increment: number;
+    start: string;
+    min: string;
+    max: string;
+    increment: string;
     cycle: boolean;
-    cache: number;
-    lastValue: number | null;
+    cache: string;
+    lastValue: string | null;
 }
 
 export interface RelationStructure {
@@ -466,4 +469,168 @@ export interface BrowseQuery {
     sort: SortKey[];
     page: number;
     size: number;
+}
+
+export type RoutineKind = 'function' | 'procedure' | 'aggregate' | 'window';
+
+export interface RoutineSummary {
+    oid: number;
+    schema: string;
+    name: string;
+    /** The identity arguments, which tell overloads apart. */
+    arguments: string;
+    /** `null` for a procedure. */
+    returns: string | null;
+    kind: RoutineKind;
+    language: string;
+    owner: string;
+    /** The extension that installed it, which also owns its definition. */
+    extension: string | null;
+}
+
+export interface Routine extends RoutineSummary {
+    /** `CREATE OR REPLACE …`. An aggregate has none. */
+    definition: string | null;
+    signature: string;
+    volatility: 'immutable' | 'stable' | 'volatile';
+    strict: boolean;
+    securityDefiner: boolean;
+    parallel: 'safe' | 'restricted' | 'unsafe';
+    returnsSet: boolean;
+    settings: string[];
+    comment: string | null;
+}
+
+export type TypeKind = 'enum' | 'composite' | 'domain' | 'range' | 'multirange';
+
+export interface TypeSummary {
+    oid: number;
+    schema: string;
+    name: string;
+    kind: TypeKind;
+    owner: string;
+    comment: string | null;
+    extension: string | null;
+}
+
+export interface TypeAttribute {
+    name: string;
+    dataType: string;
+}
+
+export interface TypeDetail extends TypeSummary {
+    labels: string[];
+    attributes: TypeAttribute[];
+    domain: {
+        baseType: string;
+        notNull: boolean;
+        default: string | null;
+        constraints: { name: string; definition: string; validated: boolean }[];
+    } | null;
+    subtype: string | null;
+    usedBy: { schema: string; relation: string; column: string }[];
+}
+
+/** A page of a list the server filters and counts. */
+export interface Listing<T> {
+    items: T[];
+    total: number;
+}
+
+export interface ListingQuery {
+    schema: string | null;
+    filter: string | null;
+    page: number;
+    pageSize: number;
+}
+
+export interface ViewInfo {
+    definition: string;
+    materialized: boolean;
+    /** A materialized view made `WITH NO DATA` holds nothing until it is refreshed. */
+    populated: boolean;
+    /** It has the unique index that `REFRESH … CONCURRENTLY` asks for. */
+    concurrently: boolean;
+    options: string[];
+}
+
+export type PolicyCommand = 'all' | 'select' | 'insert' | 'update' | 'delete';
+
+export interface Policy {
+    name: string;
+    permissive: boolean;
+    command: PolicyCommand;
+    roles: string[];
+    using: string | null;
+    check: string | null;
+}
+
+export interface RowSecurity {
+    enabled: boolean;
+    forced: boolean;
+    policies: Policy[];
+}
+
+export interface Partitioning {
+    strategy: 'range' | 'list' | 'hash';
+    key: string;
+    /** How many columns or expressions the key has. */
+    columns: number;
+    partitions: {
+        schema: string;
+        name: string;
+        bound: string;
+        partitioned: boolean;
+        estimatedRows: number | null;
+        size: number;
+    }[];
+}
+
+export interface TriggerFunction {
+    schema: string;
+    name: string;
+}
+
+export interface TableName {
+    schema: string;
+    name: string;
+}
+
+export interface Publication {
+    name: string;
+    owner: string;
+    allTables: boolean;
+    tables: TableName[];
+    schemas: string[];
+    insert: boolean;
+    update: boolean;
+    delete: boolean;
+    truncate: boolean;
+    viaRoot: boolean;
+}
+
+export interface Subscription {
+    name: string;
+    owner: string;
+    enabled: boolean;
+    publications: string[];
+    slotName: string | null;
+    /** Without the password. `null` when the login may not read it. */
+    connection: string | null;
+}
+
+/** An option of a foreign server or mapping. `value` is `null` for a secret. */
+export interface ForeignSetting {
+    name: string;
+    value: string | null;
+}
+
+export interface ForeignServer {
+    name: string;
+    wrapper: string;
+    owner: string;
+    comment: string | null;
+    options: ForeignSetting[];
+    mappings: { user: string; options: ForeignSetting[] }[];
+    tables: number;
 }

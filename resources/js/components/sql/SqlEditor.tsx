@@ -50,13 +50,16 @@ interface Props {
     completion: Completion | null;
     /** Where unqualified names are completed from, when the page is that of a schema. */
     defaultSchema?: string;
+    /** What an empty editor says, when Ctrl+Enter does something other than run a script. */
+    hint?: string;
     ref?: Ref<SqlEditorHandle>;
 }
 
-export default function SqlEditor({ value, onChange, onRun, completion, defaultSchema, ref }: Props) {
+export default function SqlEditor({ value, onChange, onRun, completion, defaultSchema, hint, ref }: Props) {
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView>(null);
     const [initial] = useState(value);
+    const [empty] = useState(hint ?? 'Escribe SQL. Ctrl+Enter ejecuta la selección, o todo.');
     const [languages] = useState(() => new Compartment());
     const [themes] = useState(() => new Compartment());
     const dark = useDark();
@@ -88,7 +91,7 @@ export default function SqlEditor({ value, onChange, onRun, completion, defaultS
                     ),
                     basicSetup,
                     keymap.of([indentWithTab]),
-                    placeholder('Escribe SQL. Ctrl+Enter ejecuta la selección, o todo.'),
+                    placeholder(empty),
                     // Out of the editor's box, which would clip the completions of a short one.
                     tooltips({ parent: document.body }),
                     EditorView.contentAttributes.of({ 'aria-label': 'Editor SQL' }),
@@ -110,7 +113,7 @@ export default function SqlEditor({ value, onChange, onRun, completion, defaultS
             view.current = null;
             editor.destroy();
         };
-    }, [initial, languages, themes]);
+    }, [initial, empty, languages, themes]);
 
     useEffect(() => {
         view.current?.dispatch({ effects: languages.reconfigure(language(completion, defaultSchema)) });

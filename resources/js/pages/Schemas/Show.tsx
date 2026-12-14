@@ -3,6 +3,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Head, Link, router } from '@inertiajs/react';
 import clsx from 'clsx';
 import { useRef, useState } from 'react';
+import NewViewDialog from '../../components/objects/NewViewDialog';
+import SequenceDialog from '../../components/objects/SequenceDialog';
 import { KIND_ICONS } from '../../components/tree/icons';
 import DdlDialog from '../../components/structure/DdlDialog';
 import NewTableDialog from '../../components/structure/NewTableDialog';
@@ -42,7 +44,7 @@ export default function Show({ nav, details, counts, objects, query }: Props) {
     const [filter, setFilter] = useState(query.filter ?? '');
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [ddl, setDdl] = useState<string[] | 'schema' | null>(null);
-    const [creating, setCreating] = useState(false);
+    const [creating, setCreating] = useState<'table' | 'view' | 'sequence' | null>(null);
     const [truncating, setTruncating] = useState(false);
     const [dropping, setDropping] = useState(false);
     const [restartIdentity, setRestartIdentity] = useState(false);
@@ -128,18 +130,32 @@ export default function Show({ nav, details, counts, objects, query }: Props) {
                     </>
                 }
             >
-                <Button
-                    onClick={() => setCreating(true)}
-                    disabled={!details.canCreate}
-                    title={details.canCreate ? undefined : 'No tienes permiso para crear objetos en este esquema.'}
-                >
-                    <FontAwesomeIcon icon={faPlus} />
-                    Nueva tabla
-                </Button>
-                <Button variant="secondary" onClick={() => setDdl('schema')} disabled={total === 0}>
-                    <FontAwesomeIcon icon={faCode} />
-                    Mostrar CREATE del esquema
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {(
+                        [
+                            ['table', 'Nueva tabla'],
+                            ['view', 'Nueva vista'],
+                            ['sequence', 'Nueva secuencia'],
+                        ] as const
+                    ).map(([what, label]) => (
+                        <Button
+                            key={what}
+                            variant={what === 'table' ? 'primary' : 'secondary'}
+                            onClick={() => setCreating(what)}
+                            disabled={!details.canCreate}
+                            title={
+                                details.canCreate ? undefined : 'No tienes permiso para crear objetos en este esquema.'
+                            }
+                        >
+                            <FontAwesomeIcon icon={faPlus} />
+                            {label}
+                        </Button>
+                    ))}
+                    <Button variant="secondary" onClick={() => setDdl('schema')} disabled={total === 0}>
+                        <FontAwesomeIcon icon={faCode} />
+                        Mostrar CREATE del esquema
+                    </Button>
+                </div>
             </PageHeader>
 
             <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Tipo de objeto">
@@ -300,7 +316,15 @@ export default function Show({ nav, details, counts, objects, query }: Props) {
                 </nav>
             )}
 
-            {creating && <NewTableDialog database={database} schema={schema} onClose={() => setCreating(false)} />}
+            {creating === 'table' && (
+                <NewTableDialog database={database} schema={schema} onClose={() => setCreating(null)} />
+            )}
+            {creating === 'view' && (
+                <NewViewDialog database={database} schema={schema} onClose={() => setCreating(null)} />
+            )}
+            {creating === 'sequence' && (
+                <SequenceDialog database={database} schema={schema} onClose={() => setCreating(null)} />
+            )}
 
             {ddl && (
                 <DdlDialog

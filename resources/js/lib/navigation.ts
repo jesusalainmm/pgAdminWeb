@@ -13,7 +13,10 @@ import {
     faMagnifyingGlass,
     faPlus,
     faPuzzlePiece,
+    faRightLeft,
     faShieldHalved,
+    faServer,
+    faShapes,
     faSliders,
     faTable,
     faTableList,
@@ -64,6 +67,29 @@ export const urls = {
         `${urls.relation(database, schema, kind, name)}/import`,
     relationImports: (database: string, schema: string, kind: string, name: string) =>
         `${urls.relation(database, schema, kind, name)}/imports`,
+    routines: (database: string) => `${urls.database(database)}/routines`,
+    newRoutine: (database: string, kind: 'function' | 'procedure') => `${urls.routines(database)}/create?kind=${kind}`,
+    routine: (database: string, oid: number) => `${urls.routines(database)}/${oid}`,
+    routineDefinition: (database: string, oid: number) => `${urls.routine(database, oid)}/definition`,
+    routineCall: (database: string, oid: number) => `${urls.routine(database, oid)}/call`,
+    types: (database: string) => `${urls.database(database)}/types`,
+    type: (database: string, oid: number) => `${urls.types(database)}/${oid}`,
+    typeValues: (database: string, oid: number) => `${urls.type(database, oid)}/values`,
+    typeAttributes: (database: string, oid: number) => `${urls.type(database, oid)}/attributes`,
+    domain: (database: string, oid: number) => `${urls.type(database, oid)}/domain`,
+    domainConstraints: (database: string, oid: number) => `${urls.domain(database, oid)}/constraints`,
+    replication: (database: string) => `${urls.database(database)}/replication`,
+    publications: (database: string) => `${urls.database(database)}/publications`,
+    publication: (database: string, name: string) => `${urls.publications(database)}/${enc(name)}`,
+    subscriptions: (database: string) => `${urls.database(database)}/subscriptions`,
+    subscription: (database: string, name: string) => `${urls.subscriptions(database)}/${enc(name)}`,
+    foreign: (database: string) => `${urls.database(database)}/foreign`,
+    foreignServers: (database: string) => `${urls.database(database)}/foreign-servers`,
+    foreignServer: (database: string, name: string) => `${urls.foreignServers(database)}/${enc(name)}`,
+    foreignMappings: (database: string, server: string) => `${urls.foreignServer(database, server)}/mappings`,
+    foreignImports: (database: string, server: string) => `${urls.foreignServer(database, server)}/imports`,
+    schemaViews: (database: string, schema: string) => `${urls.schema(database, schema)}/views`,
+    schemaSequences: (database: string, schema: string) => `${urls.schema(database, schema)}/sequences`,
     schemas: (database: string) => `${urls.database(database)}/schemas`,
     schema: (database: string, schema: string) => `/databases/${enc(database)}/schemas/${enc(schema)}`,
     schemaOperations: (database: string, schema: string) => `${urls.schema(database, schema)}/operations`,
@@ -102,6 +128,24 @@ export const urls = {
         `${urls.relation(database, schema, 'tables', name)}/constraints`,
     relationConstraint: (database: string, schema: string, name: string, constraint: string) =>
         `${urls.relationConstraints(database, schema, name)}/${enc(constraint)}`,
+    viewDefinition: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'views', name)}/definition`,
+    viewRefreshes: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'materialized-views', name)}/refreshes`,
+    sequence: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'sequences', name)}/sequence`,
+    relationTriggers: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/triggers`,
+    relationTrigger: (database: string, schema: string, kind: string, name: string, trigger: string) =>
+        `${urls.relationTriggers(database, schema, kind, name)}/${enc(trigger)}`,
+    rowSecurity: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'tables', name)}/security`,
+    policies: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'tables', name)}/policies`,
+    policy: (database: string, schema: string, name: string, policy: string) =>
+        `${urls.policies(database, schema, name)}/${enc(policy)}`,
+    partitions: (database: string, schema: string, name: string) =>
+        `${urls.relation(database, schema, 'tables', name)}/partitions`,
     /** The values a foreign key column can take, from the table it points at, as JSON. */
     relationReferences: (database: string, schema: string, kind: string, name: string, column: string) =>
         `${urls.relation(database, schema, kind, name)}/references/${enc(column)}`,
@@ -191,7 +235,15 @@ export const TABS: Record<Level, TabDef[]> = {
             icon: faKey,
             href: (nav) => urls.databasePrivileges(nav.database),
         },
-        { id: 'routines', label: 'Rutinas', icon: faGears },
+        { id: 'routines', label: 'Rutinas', icon: faGears, href: (nav) => urls.routines(nav.database) },
+        { id: 'types', label: 'Tipos', icon: faShapes, href: (nav) => urls.types(nav.database) },
+        {
+            id: 'replication',
+            label: 'Replicación',
+            icon: faRightLeft,
+            href: (nav) => urls.replication(nav.database),
+        },
+        { id: 'foreign', label: 'Datos externos', icon: faServer, href: (nav) => urls.foreign(nav.database) },
         { id: 'designer', label: 'Diseñador', icon: faDiagramProject },
     ],
     schema: [
@@ -294,6 +346,12 @@ export const PAGE_LEVELS: Record<string, { level: Level; tab: string }> = {
     'Databases/Show': { level: 'database', tab: 'structure' },
     'Databases/Operations': { level: 'database', tab: 'operations' },
     'Databases/Privileges': { level: 'database', tab: 'privileges' },
+    'Routines/Index': { level: 'database', tab: 'routines' },
+    'Routines/Show': { level: 'database', tab: 'routines' },
+    'Types/Index': { level: 'database', tab: 'types' },
+    'Types/Show': { level: 'database', tab: 'types' },
+    'Replication/Index': { level: 'database', tab: 'replication' },
+    'Foreign/Index': { level: 'database', tab: 'foreign' },
     'Schemas/Show': { level: 'schema', tab: 'structure' },
     'Schemas/Operations': { level: 'schema', tab: 'operations' },
     'Schemas/Privileges': { level: 'schema', tab: 'privileges' },

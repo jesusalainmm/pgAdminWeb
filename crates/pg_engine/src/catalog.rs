@@ -118,6 +118,8 @@ pub struct ObjectEntry {
     pub name: String,
     /// The argument list of a function or procedure, which tells overloads apart.
     pub detail: Option<String>,
+    /// The OID of a routine or a type, which is what its page is named by.
+    pub id: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -225,19 +227,20 @@ pub async fn counts(client: &Client, schema: &str) -> Result<Vec<KindCount>> {
         .collect())
 }
 
-const RELATIONS: &str = "SELECT c.relname::text, NULL::text, count(*) OVER ()
+const RELATIONS: &str = "SELECT c.relname::text, NULL::text, count(*) OVER (), NULL::oid
        FROM pg_catalog.pg_class c
        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = $1 AND c.relkind::text = ANY($2) AND ($3::text IS NULL OR c.relname ILIKE $3)
       ORDER BY c.relname OFFSET $4 LIMIT $5";
 
-const ROUTINES: &str = "SELECT p.proname::text, pg_catalog.pg_get_function_identity_arguments(p.oid), count(*) OVER ()
+const ROUTINES: &str =
+    "SELECT p.proname::text, pg_catalog.pg_get_function_identity_arguments(p.oid), count(*) OVER (), p.oid
        FROM pg_catalog.pg_proc p
        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = $1 AND p.prokind::text = ANY($2) AND ($3::text IS NULL OR p.proname ILIKE $3)
       ORDER BY p.proname, 2 OFFSET $4 LIMIT $5";
 
-const TYPES: &str = "SELECT t.typname::text, NULL::text, count(*) OVER ()
+const TYPES: &str = "SELECT t.typname::text, NULL::text, count(*) OVER (), t.oid
        FROM pg_catalog.pg_type t
        JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
       WHERE n.nspname = $1 AND t.typtype::text = ANY($2) AND ($3::text IS NULL OR t.typname ILIKE $3)
@@ -274,6 +277,7 @@ pub async fn objects(
             .map(|row| ObjectEntry {
                 name: row.get(0),
                 detail: row.get(1),
+                id: row.get(3),
             })
             .collect(),
     })

@@ -68,6 +68,7 @@ export function DropDialog({
     name,
     warning,
     options = {},
+    extra,
     onClose,
 }: {
     title: string;
@@ -75,6 +76,8 @@ export function DropDialog({
     name: string;
     warning: ReactNode;
     options?: DropOptions;
+    /** What else the request has to say, when the address doesn't name the object. */
+    extra?: Record<string, unknown>;
     onClose: () => void;
 }) {
     const { send, errors, processing } = useVisit();
@@ -95,6 +98,7 @@ export function DropDialog({
                     'delete',
                     url,
                     {
+                        ...extra,
                         confirm: name,
                         ...(options.cascade ? { cascade } : {}),
                         ...(options.concurrently ? { concurrently } : {}),

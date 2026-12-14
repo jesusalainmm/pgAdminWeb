@@ -98,7 +98,10 @@ async fn the_tree_lists_databases_schemas_and_objects(app: Application) {
     );
 
     assert_eq!(page["total"], 2);
-    assert_eq!(page["items"], json!([{ "name": "user_roles", "detail": null }]));
+    assert_eq!(
+        page["items"],
+        json!([{ "name": "user_roles", "detail": null, "id": null }])
+    );
 
     // A filter is text, not a pattern: `_` doesn't match any character.
     let literal = body(

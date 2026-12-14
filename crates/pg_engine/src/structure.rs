@@ -188,15 +188,33 @@ pub struct Activity {
 #[serde(rename_all = "camelCase")]
 pub struct SequenceFacts {
     pub data_type: String,
+    #[serde(serialize_with = "as_text")]
     pub start: i64,
+    #[serde(serialize_with = "as_text")]
     pub min: i64,
+    #[serde(serialize_with = "as_text")]
     pub max: i64,
+    #[serde(serialize_with = "as_text")]
     pub increment: i64,
     pub cycle: bool,
+    #[serde(serialize_with = "as_text")]
     pub cache: i64,
     /// The last value written to disk, `None` until `nextval` has been called. With `CACHE` above 1 it is the
     /// last one reserved, so it can be ahead of what any session was given.
+    #[serde(serialize_with = "optional_as_text")]
     pub last_value: Option<i64>,
+}
+
+/// A `bigint` reaches further than the numbers of the browser do, so it travels as text.
+fn as_text<S: serde::Serializer>(value: &i64, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_str(value)
+}
+
+fn optional_as_text<S: serde::Serializer>(value: &Option<i64>, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    match value {
+        Some(value) => serializer.collect_str(value),
+        None => serializer.serialize_none(),
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

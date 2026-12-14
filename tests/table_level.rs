@@ -113,7 +113,8 @@ async fn the_structure_page_describes_the_relation_and_only_under_its_own_kind(a
         .with_cookies_from(&session)
         .await;
 
-    assert_eq!(value_of(&sequence, "structure")["sequence"]["increment"], 1);
+    // A `bigint` travels as text: a JavaScript number would round it.
+    assert_eq!(value_of(&sequence, "structure")["sequence"]["increment"], "1");
 
     // The kind in the address has to be the object's own, and the object has to exist.
     for path in [

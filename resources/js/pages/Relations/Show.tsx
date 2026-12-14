@@ -1,8 +1,13 @@
-import { faCode, faPlus } from '@fortawesome/free-solid-svg-icons';
+import { faCode, faPen, faPlus } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Head, Link } from '@inertiajs/react';
 import clsx from 'clsx';
 import { useState, type ReactNode } from 'react';
+import PartitionSection from '../../components/objects/PartitionSection';
+import SecuritySection from '../../components/objects/SecuritySection';
+import SequenceDialog from '../../components/objects/SequenceDialog';
+import TriggerSection from '../../components/objects/TriggerSection';
+import ViewSection from '../../components/objects/ViewSection';
 import ColumnDialog from '../../components/structure/ColumnDialog';
 import ConstraintDialog from '../../components/structure/ConstraintDialog';
 import DdlDialog from '../../components/structure/DdlDialog';
@@ -17,12 +22,15 @@ import {
     KIND_SINGULAR,
     type ConstraintKind,
     type Nav,
+    type Partitioning,
     type RelationInfo,
     type RelationStructure,
+    type RowSecurity,
     type TableColumn,
     type TableConstraint,
     type TableIndex,
-    type TableTrigger,
+    type TriggerFunction,
+    type ViewInfo,
 } from '../../types';
 
 const CONSTRAINT_LABELS: Record<ConstraintKind, string> = {
@@ -31,13 +39,6 @@ const CONSTRAINT_LABELS: Record<ConstraintKind, string> = {
     foreign: 'Clave foránea',
     check: 'Comprobación',
     exclusion: 'Exclusión',
-};
-
-const TRIGGER_STATES: Record<TableTrigger['state'], string> = {
-    enabled: 'Activo',
-    disabled: 'Desactivado',
-    replica: 'Solo en réplica',
-    always: 'Siempre',
 };
 
 function Section({
@@ -112,17 +113,31 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 const code = 'font-mono text-xs break-all';
 
+/** A `bigint` written with thousands separators, without losing digits to a JavaScript number. */
+const whole = (value: string) => BigInt(value).toLocaleString('es');
+
 export default function Show({
     nav,
     relation,
     structure,
     index_methods: indexMethods,
+    view,
+    security,
+    partitioning,
+    roles,
+    trigger_functions: triggerFunctions,
 }: {
     nav: Nav;
     relation: RelationInfo;
     structure: RelationStructure;
     index_methods: string[];
+    view: ViewInfo | null;
+    security: RowSecurity | null;
+    partitioning: Partitioning | null;
+    roles: string[];
+    trigger_functions: TriggerFunction[];
 }) {
+    const [alteringSequence, setAlteringSequence] = useState(false);
     const [showingCreate, setShowingCreate] = useState(false);
     const [dialog, setDialog] = useState<Dialog | null>(null);
     const database = nav.database;
@@ -137,11 +152,11 @@ export default function Show({
     const columnNames = columns.map((column) => column.name);
 
     // Which constraints each column takes part in, for the badges next to its name.
-    const roles = new Map<string, Set<ConstraintKind>>();
+    const keyKinds = new Map<string, Set<ConstraintKind>>();
 
     for (const constraint of constraints) {
         for (const column of constraint.columns) {
-            roles.set(column, (roles.get(column) ?? new Set()).add(constraint.kind));
+            keyKinds.set(column, (keyKinds.get(column) ?? new Set()).add(constraint.kind));
         }
     }
 
@@ -202,23 +217,33 @@ export default function Show({
             </Card>
 
             {sequence && (
-                <Section title="Secuencia">
+                <Section
+                    title="Secuencia"
+                    action={
+                        <Button variant="secondary" onClick={() => setAlteringSequence(true)}>
+                            <FontAwesomeIcon icon={faPen} />
+                            Modificar
+                        </Button>
+                    }
+                >
                     <Card>
                         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
                             <Fact label="Tipo">{sequence.dataType}</Fact>
-                            <Fact label="Inicio">{sequence.start.toLocaleString('es')}</Fact>
-                            <Fact label="Incremento">{sequence.increment.toLocaleString('es')}</Fact>
-                            <Fact label="Mínimo">{sequence.min.toLocaleString('es')}</Fact>
-                            <Fact label="Máximo">{sequence.max.toLocaleString('es')}</Fact>
-                            <Fact label="Caché">{sequence.cache.toLocaleString('es')}</Fact>
+                            <Fact label="Inicio">{whole(sequence.start)}</Fact>
+                            <Fact label="Incremento">{whole(sequence.increment)}</Fact>
+                            <Fact label="Mínimo">{whole(sequence.min)}</Fact>
+                            <Fact label="Máximo">{whole(sequence.max)}</Fact>
+                            <Fact label="Caché">{whole(sequence.cache)}</Fact>
                             <Fact label="Cíclica">{sequence.cycle ? 'Sí' : 'No'}</Fact>
                             <Fact label="Último valor">
-                                {sequence.lastValue === null ? 'Aún sin usar' : sequence.lastValue.toLocaleString('es')}
+                                {sequence.lastValue === null ? 'Aún sin usar' : whole(sequence.lastValue)}
                             </Fact>
                         </dl>
                     </Card>
                 </Section>
             )}
+
+            {view && <ViewSection database={database} schema={schema} name={name} view={view} />}
 
             {!isSequence && (
                 <Section
@@ -247,7 +272,7 @@ export default function Show({
                         <Tbody>
                             {columns.length === 0 && <EmptyRow columns={editable ? 8 : 7}>Sin columnas.</EmptyRow>}
                             {columns.map((column) => {
-                                const kinds = roles.get(column.name);
+                                const kinds = keyKinds.get(column.name);
 
                                 return (
                                     <tr key={column.number}>
@@ -492,30 +517,33 @@ export default function Show({
                 </Section>
             )}
 
+            {partitioning && (
+                <PartitionSection database={database} schema={schema} name={name} partitioning={partitioning} />
+            )}
+
             {(relation.kind === 'tables' || relation.kind === 'views' || relation.kind === 'foreign-tables') && (
-                <Section title="Triggers" count={triggers.length}>
-                    <Table>
-                        <Thead>
-                            <Th>Nombre</Th>
-                            <Th>Estado</Th>
-                            <Th>Definición</Th>
-                        </Thead>
-                        <Tbody>
-                            {triggers.length === 0 && <EmptyRow columns={3}>Sin triggers.</EmptyRow>}
-                            {triggers.map((trigger) => (
-                                <tr key={trigger.name}>
-                                    <Td className="font-medium break-all">{trigger.name}</Td>
-                                    <Td>
-                                        <Badge tone={trigger.state === 'disabled' ? 'amber' : 'gray'}>
-                                            {TRIGGER_STATES[trigger.state]}
-                                        </Badge>
-                                    </Td>
-                                    <Td className={code}>{trigger.definition}</Td>
-                                </tr>
-                            ))}
-                        </Tbody>
-                    </Table>
-                </Section>
+                <TriggerSection
+                    database={database}
+                    schema={schema}
+                    kind={relation.kind}
+                    name={name}
+                    triggers={triggers}
+                    columns={columnNames}
+                    functions={triggerFunctions}
+                />
+            )}
+
+            {security && (
+                <SecuritySection database={database} schema={schema} name={name} security={security} roles={roles} />
+            )}
+
+            {alteringSequence && sequence && (
+                <SequenceDialog
+                    database={database}
+                    schema={schema}
+                    existing={{ name, facts: sequence }}
+                    onClose={() => setAlteringSequence(false)}
+                />
             )}
 
             {showingCreate && (

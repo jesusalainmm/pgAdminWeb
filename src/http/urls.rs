@@ -21,6 +21,22 @@ pub fn relation(database: &str, schema: &str, kind: &str, name: &str) -> String 
     format!("{}/{}/{}", self::schema(database, schema), segment(kind), segment(name))
 }
 
+pub fn routines(database: &str) -> String {
+    format!("{}/routines", self::database(database))
+}
+
+pub fn routine(database: &str, oid: u32) -> String {
+    format!("{}/{oid}", routines(database))
+}
+
+pub fn types(database: &str) -> String {
+    format!("{}/types", self::database(database))
+}
+
+pub fn data_type(database: &str, oid: u32) -> String {
+    format!("{}/{oid}", types(database))
+}
+
 /// The rows of a table.
 pub fn rows(database: &str, schema: &str, kind: &str, name: &str) -> String {
     format!("{}/rows", relation(database, schema, kind, name))

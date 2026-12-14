@@ -57,6 +57,20 @@ fn explain(db: &DbError) -> String {
         "23503" => Some("Otras filas, u otra tabla, dependen de esto (clave foránea)."),
         "23502" => Some("Una columna obligatoria (NOT NULL) se quedó sin valor."),
         "23505" => Some("Ya existe una fila con ese valor, que debe ser único."),
+        // Partitions and domains refuse with the CHECK code too, over rows nobody is writing.
+        "23514"
+            if db
+                .message
+                .starts_with("updated partition constraint for default partition") =>
+        {
+            Some("La partición por defecto tiene filas que caen en ese límite: muévelas antes de crear la partición.")
+        }
+        "23514" if db.message.starts_with("partition constraint of relation") => {
+            Some("La tabla tiene filas fuera del límite indicado.")
+        }
+        "23514" if db.message.contains("contains values that violate the new constraint") => {
+            Some("Hay datos guardados que no cumplen esa restricción.")
+        }
         "23514" => Some("La fila no cumple una restricción CHECK."),
         "23P01" => Some("La fila choca con otra por una restricción de exclusión."),
         "22001" => Some("Un texto es más largo de lo que admite su columna."),
@@ -176,6 +190,24 @@ mod tests {
 
         assert!(referencing.starts_with("Ese valor no existe"), "{referencing}");
         assert!(referenced.starts_with("Otras filas"), "{referenced}");
+    }
+
+    #[test]
+    fn a_check_refusal_says_whether_it_was_about_stored_rows() {
+        let headline = |message: &str| explain(&db("23514", message));
+
+        assert!(
+            headline("updated partition constraint for default partition \"o\" would be violated by some row")
+                .starts_with("La partición por defecto")
+        );
+        assert!(
+            headline("partition constraint of relation \"p\" is violated by some row").starts_with("La tabla tiene")
+        );
+        assert!(
+            headline("column \"email\" of table \"c\" contains values that violate the new constraint")
+                .starts_with("Hay datos guardados")
+        );
+        assert!(headline("new row for relation \"c\" violates check constraint \"c_check\"").starts_with("La fila"));
     }
 
     #[test]

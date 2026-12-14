@@ -14,7 +14,11 @@ interface ColumnDraft {
     defaultValue: string;
     identity: '' | 'always' | 'by_default';
     primary: boolean;
+    /** Whether it is part of the partition key. */
+    partition: boolean;
 }
+
+type Partitioning = '' | 'range' | 'list' | 'hash';
 
 const blank = (): ColumnDraft => ({
     name: '',
@@ -23,6 +27,7 @@ const blank = (): ColumnDraft => ({
     defaultValue: '',
     identity: '',
     primary: false,
+    partition: false,
 });
 
 /**
@@ -41,6 +46,7 @@ export default function NewTableDialog({
     const { send, errors, processing } = useVisit();
     const [name, setName] = useState('');
     const [comment, setComment] = useState('');
+    const [partitioning, setPartitioning] = useState<Partitioning>('');
     const [columns, setColumns] = useState<ColumnDraft[]>(() => [
         { ...blank(), name: 'id', dataType: 'bigint', identity: 'by_default', primary: true },
     ]);
@@ -50,7 +56,8 @@ export default function NewTableDialog({
     const usable =
         name.trim() !== '' &&
         columns.length > 0 &&
-        columns.every((column) => column.name.trim() !== '' && column.dataType.trim() !== '');
+        columns.every((column) => column.name.trim() !== '' && column.dataType.trim() !== '') &&
+        (partitioning === '' || columns.some((column) => column.partition));
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
@@ -68,6 +75,11 @@ export default function NewTableDialog({
                     identity: column.identity === '' ? null : column.identity,
                 })),
                 primary_key: columns.filter((column) => column.primary).map((column) => column.name.trim()),
+                partition_strategy: partitioning === '' ? null : partitioning,
+                partition_columns:
+                    partitioning === ''
+                        ? []
+                        : columns.filter((column) => column.partition).map((column) => column.name.trim()),
             },
             onClose,
         );
@@ -102,6 +114,26 @@ export default function NewTableDialog({
                             />
                         </Field>
                     </div>
+
+                    <Field label="Particionar la tabla" htmlFor="table-partitioning">
+                        <select
+                            id="table-partitioning"
+                            className={inputClass}
+                            value={partitioning}
+                            onChange={(event) => setPartitioning(event.target.value as Partitioning)}
+                        >
+                            <option value="">No</option>
+                            <option value="range">Por rangos (RANGE)</option>
+                            <option value="list">Por lista de valores (LIST)</option>
+                            <option value="hash">Por hash (HASH)</option>
+                        </select>
+                        {partitioning !== '' && (
+                            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                Marca las columnas de la clave de partición. Si hay clave primaria, debe incluirlas. Las
+                                particiones se añaden después, desde la página de la tabla.
+                            </p>
+                        )}
+                    </Field>
 
                     <fieldset className="space-y-3">
                         <legend className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">Columnas</legend>
@@ -220,6 +252,14 @@ export default function NewTableDialog({
                                             disabled={column.primary}
                                             onChange={(notNull) => change(position, { notNull })}
                                         />
+                                        {partitioning !== '' && (
+                                            <Checkbox
+                                                id={`new-column-partition-${position}`}
+                                                label="Clave de partición"
+                                                checked={column.partition}
+                                                onChange={(partition) => change(position, { partition })}
+                                            />
+                                        )}
                                     </div>
                                 </div>
                             );

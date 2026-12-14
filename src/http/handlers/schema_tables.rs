@@ -2,6 +2,7 @@ use laravel::prelude::*;
 use pg_engine::catalog;
 use pg_engine::design::columns::NewColumn;
 use pg_engine::design::tables::{self, NewTable};
+use pg_engine::objects::partitions::Strategy;
 
 use super::relation_columns::identity;
 use crate::connections::{Connections, identifier};
@@ -35,6 +36,18 @@ pub struct NewTableForm {
     /// The columns of the primary key, in order.
     #[serde(default)]
     pub primary_key: Vec<String>,
+    /// `range`, `list` or `hash`, to make it a partitioned table.
+    pub partition_strategy: Option<String>,
+    #[serde(default)]
+    pub partition_columns: Vec<String>,
+}
+
+fn trimmed(names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// Creates a table in the schema and opens its structure.
@@ -63,16 +76,19 @@ pub async fn store(
             })
         })
         .collect::<laravel::Result<Vec<_>>>()?;
+    let partition_by = match filled(&form.partition_strategy).as_deref() {
+        None => None,
+        Some("range") => Some((Strategy::Range, trimmed(&form.partition_columns))),
+        Some("list") => Some((Strategy::List, trimmed(&form.partition_columns))),
+        Some("hash") => Some((Strategy::Hash, trimmed(&form.partition_columns))),
+        Some(_) => return Err(laravel::abort(400)),
+    };
     let new = NewTable {
         name: form.name.trim().to_owned(),
         columns,
-        primary_key: form
-            .primary_key
-            .iter()
-            .map(|column| column.trim().to_owned())
-            .filter(|column| !column.is_empty())
-            .collect(),
+        primary_key: trimmed(&form.primary_key),
         comment: filled(&form.comment),
+        partition_by,
     };
 
     tables::create(&mut client, &schema, &new)
