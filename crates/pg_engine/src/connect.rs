@@ -1,4 +1,7 @@
+use std::error::Error as _;
 use std::fmt;
+use std::io;
+use std::net::IpAddr;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::time::Duration;
@@ -263,11 +266,19 @@ async fn open<T>(
     notices: Option<UnboundedSender<Notice>>,
 ) -> Result<tokio_postgres::Client>
 where
-    T: MakeTlsConnect<Socket> + Send + 'static,
+    T: MakeTlsConnect<Socket> + Clone + Send + 'static,
     T::Stream: Send + 'static,
 {
-    // The config's connect_timeout covers the TCP connection only; this one covers TLS and login too...
-    let connecting = tokio::time::timeout(params.connect_timeout, config.connect(tls));
+    // The config's connect_timeout covers the TCP connection only; this one covers the name, TLS and login too...
+    let connecting = tokio::time::timeout(params.connect_timeout, async {
+        let addresses: Vec<IpAddr> = tokio::net::lookup_host((params.host.as_str(), params.port))
+            .await
+            .map_err(|error| Error::Connect(format!("error connecting to server: {error}")))?
+            .map(|address| address.ip())
+            .collect();
+
+        open_at(&addresses, config, tls).await
+    });
 
     let (client, connection) = match connecting.await {
         Ok(result) => result?,
@@ -277,6 +288,58 @@ where
     drive(connection, notices);
 
     Ok(client)
+}
+
+/// Tries the addresses a name has, one at a time. Left to itself the driver reports whatever the last one said, so
+/// a wrong password on `127.0.0.1` would read as "network unreachable" from an `::1` that leads nowhere.
+async fn open_at<T>(
+    addresses: &[IpAddr],
+    config: &Config,
+    tls: T,
+) -> Result<(tokio_postgres::Client, Connection<Socket, T::Stream>)>
+where
+    T: MakeTlsConnect<Socket> + Clone,
+{
+    let mut failed: Option<tokio_postgres::Error> = None;
+
+    for &address in addresses {
+        // The certificate is still checked against the name in `host`.
+        let mut config = config.clone();
+        config.hostaddr(address);
+
+        match config.connect(tls.clone()).await {
+            Ok(connected) => return Ok(connected),
+            // The server was reached and said no: as libpq does, the other addresses are left alone.
+            Err(error) if error.as_db_error().is_some() => return Err(error.into()),
+            Err(error) => {
+                if failed
+                    .as_ref()
+                    .is_none_or(|kept| never_reached(kept) && !never_reached(&error))
+                {
+                    failed = Some(error);
+                }
+            }
+        }
+    }
+
+    Err(failed.map_or_else(|| Error::Connect("the host has no address".to_owned()), Error::from))
+}
+
+/// Whether the address couldn't even be reached, as opposed to something there failing.
+fn never_reached(error: &tokio_postgres::Error) -> bool {
+    use io::ErrorKind::{
+        AddrNotAvailable, ConnectionRefused, HostUnreachable, NetworkDown, NetworkUnreachable, TimedOut,
+    };
+
+    error
+        .source()
+        .and_then(|source| source.downcast_ref::<io::Error>())
+        .is_some_and(|io| {
+            matches!(
+                io.kind(),
+                ConnectionRefused | HostUnreachable | NetworkUnreachable | NetworkDown | AddrNotAvailable | TimedOut
+            )
+        })
 }
 
 /// `open` over a channel of the SSH tunnel, which has its own time limit for reaching the SSH server.
@@ -430,6 +493,45 @@ mod tests {
             &password,
         );
         assert_eq!(db.to_string(), "bad ***");
+    }
+
+    /// A server that refuses every login, the way PostgreSQL says it.
+    async fn refusing_server() -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        tokio::spawn(async move {
+            while let Ok((mut client, _)) = listener.accept().await {
+                let mut startup = [0; 512];
+                let _ = client.read(&mut startup).await;
+                let fields = b"SFATAL\0VFATAL\0C28P01\0Mpassword authentication failed\0\0";
+                let length = u32::try_from(fields.len() + 4).unwrap().to_be_bytes();
+                let _ = client.write_all(&[b"E".as_slice(), &length, fields].concat()).await;
+            }
+        });
+
+        port
+    }
+
+    #[tokio::test]
+    async fn the_refusal_of_one_address_is_not_hidden_by_another_that_leads_nowhere() {
+        let port = refusing_server().await;
+        let listening: IpAddr = "127.0.0.1".parse().unwrap();
+        let silent: IpAddr = "::1".parse().unwrap();
+
+        for addresses in [[listening, silent], [silent, listening]] {
+            let mut config = Config::new();
+            config.host("db.example.com").port(port).user("u").password("p");
+
+            let error = open_at(&addresses, &config, NoTls).await.err().unwrap();
+
+            assert!(
+                matches!(&error, Error::Db(db) if db.code == "28P01"),
+                "{addresses:?}: {error:?}"
+            );
+        }
     }
 
     #[tokio::test]
