@@ -645,3 +645,192 @@ export interface ForeignServer {
     mappings: { user: string; options: ForeignSetting[] }[];
     tables: number;
 }
+
+/** A process of the server, from `pg_stat_activity`. Durations are in seconds. */
+export interface Backend {
+    pid: number;
+    leaderPid: number | null;
+    database: string | null;
+    user: string | null;
+    application: string | null;
+    client: string | null;
+    backendType: string | null;
+    state: string | null;
+    waitType: string | null;
+    waitEvent: string | null;
+    connectedSeconds: number | null;
+    transactionSeconds: number | null;
+    querySeconds: number | null;
+    stateSeconds: number | null;
+    query: string | null;
+    queryTruncated: boolean;
+    /** A 0 stands for a prepared transaction. */
+    blockedBy: number[];
+    /** The connection the list was read with. */
+    own: boolean;
+}
+
+export interface LockEntry {
+    pid: number | null;
+    user: string | null;
+    database: string | null;
+    kind: string;
+    mode: string;
+    granted: boolean;
+    relation: string | null;
+    target: string | null;
+    waitingSeconds: number | null;
+    blockedBy: number[];
+    state: string | null;
+    query: string | null;
+}
+
+export interface DatabaseStats {
+    name: string;
+    connections: number;
+    commits: number;
+    rollbacks: number;
+    blocksRead: number;
+    blocksHit: number;
+    rowsReturned: number;
+    rowsFetched: number;
+    rowsInserted: number;
+    rowsUpdated: number;
+    rowsDeleted: number;
+    conflicts: number;
+    tempFiles: number;
+    tempBytes: number;
+    deadlocks: number;
+    /** Moments are in seconds since 1970. */
+    since: number | null;
+}
+
+export interface IoStats {
+    backendType: string;
+    object: string;
+    context: string;
+    reads: number | null;
+    readBytes: number | null;
+    readTime: number | null;
+    writes: number | null;
+    writeBytes: number | null;
+    writeTime: number | null;
+    extends: number | null;
+    extendBytes: number | null;
+    hits: number | null;
+    evictions: number | null;
+    fsyncs: number | null;
+}
+
+export interface ServerStats {
+    started: number;
+    uptimeSeconds: number;
+    standby: boolean;
+    connections: number;
+    maxConnections: number;
+    checkpointer: {
+        timed: number;
+        requested: number;
+        done: number | null;
+        writeTime: number;
+        syncTime: number;
+        buffersWritten: number;
+        since: number | null;
+    } | null;
+    backgroundWriter: {
+        buffersCleaned: number;
+        stoppedAtLimit: number;
+        buffersAllocated: number;
+        since: number | null;
+    };
+    wal: {
+        records: number;
+        fullPageImages: number;
+        bytes: number;
+        buffersFull: number;
+        since: number | null;
+    };
+}
+
+export interface ReplicationSender {
+    pid: number;
+    user: string | null;
+    application: string | null;
+    client: string | null;
+    state: string | null;
+    syncState: string | null;
+    sentLsn: string | null;
+    replayedLsn: string | null;
+    lagBytes: number | null;
+    writeLagSeconds: number | null;
+    flushLagSeconds: number | null;
+    replayLagSeconds: number | null;
+}
+
+export interface ReplicationSlot {
+    name: string;
+    kind: string;
+    plugin: string | null;
+    database: string | null;
+    temporary: boolean;
+    active: boolean;
+    activePid: number | null;
+    walStatus: string | null;
+    retainedBytes: number | null;
+    safeBytes: number | null;
+    restartLsn: string | null;
+    confirmedLsn: string | null;
+    inactiveSince: number | null;
+    invalidationReason: string | null;
+}
+
+export type ActivitySnapshot =
+    | { view: 'sessions'; sessions: Backend[]; background: boolean }
+    | { view: 'locks'; locks: LockEntry[]; truncated: boolean }
+    | { view: 'databases'; databases: DatabaseStats[] }
+    | { view: 'io'; available: boolean; timing: boolean; rows: IoStats[] }
+    | ({ view: 'server' } & ServerStats)
+    | {
+          view: 'replication';
+          walLevel: string;
+          standby: { receivedLsn: string | null; replayedLsn: string | null; replayDelaySeconds: number | null } | null;
+          senders: ReplicationSender[];
+          slots: ReplicationSlot[];
+      };
+
+export interface DiagramColumn {
+    name: string;
+    type: string;
+    notNull: boolean;
+    primaryKey: boolean;
+}
+
+export interface DiagramTable {
+    schema: string;
+    name: string;
+    /** `tables` or `foreign-tables`. */
+    kind: string;
+    columns: DiagramColumn[];
+}
+
+export interface DiagramForeignKey {
+    name: string;
+    schema: string;
+    table: string;
+    columns: string[];
+    targetSchema: string;
+    targetTable: string;
+    targetColumns: string[];
+    onDelete: string;
+    onUpdate: string;
+}
+
+export interface Diagram {
+    schemas: string[];
+    tables: DiagramTable[];
+    foreignKeys: DiagramForeignKey[];
+    truncated: boolean;
+}
+
+/** Where each table was left, by `schema/name`, both percent-encoded. */
+export type DiagramPositions = Record<string, [number, number]>;

@@ -81,6 +81,14 @@ pub struct Capabilities {
     pub uuidv7: bool,
     /// The `pg_aios` view of asynchronous I/O.
     pub async_io: bool,
+    /// The `pg_stat_io` view.
+    pub stat_io: bool,
+    /// `pg_stat_io` counts bytes (`read_bytes`...) instead of giving the size of each operation (`op_bytes`).
+    pub stat_io_bytes: bool,
+    /// `pg_stat_checkpointer.num_done`.
+    pub checkpoints_done: bool,
+    /// `pg_replication_slots` says since when a slot is idle and why it was invalidated.
+    pub slot_invalidation: bool,
 }
 
 impl Capabilities {
@@ -97,6 +105,10 @@ impl Capabilities {
             not_enforced_constraints: major >= 18,
             uuidv7: major >= 18,
             async_io: major >= 18,
+            stat_io: major >= 16,
+            stat_io_bytes: major >= 18,
+            checkpoints_done: major >= 18,
+            slot_invalidation: major >= 17,
         }
     }
 }

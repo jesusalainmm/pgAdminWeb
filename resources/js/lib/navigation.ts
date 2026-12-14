@@ -11,6 +11,7 @@ import {
     faKey,
     faLanguage,
     faMagnifyingGlass,
+    faObjectGroup,
     faPlus,
     faPuzzlePiece,
     faRightLeft,
@@ -46,6 +47,9 @@ export const urls = {
     relationSql: (database: string, schema: string, kind: string, name: string) =>
         `${urls.relation(database, schema, kind, name)}/sql`,
     database: (database: string) => `/databases/${enc(database)}`,
+    designer: (database: string) => `${urls.database(database)}/designer`,
+    designerLayout: (database: string) => `${urls.designer(database)}/layout`,
+    queryBuilder: (database: string) => `${urls.database(database)}/query-builder`,
     databaseOperations: (database: string) => `${urls.database(database)}/operations`,
     databasePrivileges: (database: string) => `${urls.database(database)}/privileges`,
     databaseCopies: (database: string) => `${urls.database(database)}/copies`,
@@ -183,7 +187,7 @@ export const TABS: Record<Level, TabDef[]> = {
             href: () => urls.server(),
         },
         { id: 'sql', label: 'SQL', icon: faCode, href: () => urls.serverSql() },
-        { id: 'activity', label: 'Actividad', icon: faBolt },
+        { id: 'activity', label: 'Actividad', icon: faBolt, href: () => '/activity' },
         { id: 'roles', label: 'Roles', icon: faUserGroup, href: () => '/roles' },
         {
             id: 'settings',
@@ -244,7 +248,8 @@ export const TABS: Record<Level, TabDef[]> = {
             href: (nav) => urls.replication(nav.database),
         },
         { id: 'foreign', label: 'Datos externos', icon: faServer, href: (nav) => urls.foreign(nav.database) },
-        { id: 'designer', label: 'Diseñador', icon: faDiagramProject },
+        { id: 'designer', label: 'Diseñador', icon: faDiagramProject, href: (nav) => urls.designer(nav.database) },
+        { id: 'builder', label: 'Constructor', icon: faObjectGroup, href: (nav) => urls.queryBuilder(nav.database) },
     ],
     schema: [
         {
@@ -338,6 +343,7 @@ export const TABS: Record<Level, TabDef[]> = {
 /** The pages that sit in the hierarchy: their level, and the tab each one is. */
 export const PAGE_LEVELS: Record<string, { level: Level; tab: string }> = {
     Home: { level: 'server', tab: 'databases' },
+    'Activity/Index': { level: 'server', tab: 'activity' },
     'Roles/Index': { level: 'server', tab: 'roles' },
     'Settings/Index': { level: 'server', tab: 'settings' },
     'Extensions/Index': { level: 'server', tab: 'extensions' },
@@ -352,6 +358,8 @@ export const PAGE_LEVELS: Record<string, { level: Level; tab: string }> = {
     'Types/Show': { level: 'database', tab: 'types' },
     'Replication/Index': { level: 'database', tab: 'replication' },
     'Foreign/Index': { level: 'database', tab: 'foreign' },
+    'Designer/Index': { level: 'database', tab: 'designer' },
+    'QueryBuilder/Index': { level: 'database', tab: 'builder' },
     'Schemas/Show': { level: 'schema', tab: 'structure' },
     'Schemas/Operations': { level: 'schema', tab: 'operations' },
     'Schemas/Privileges': { level: 'schema', tab: 'privileges' },

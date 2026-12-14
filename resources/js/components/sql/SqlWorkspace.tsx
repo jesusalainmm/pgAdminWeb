@@ -92,9 +92,11 @@ interface Props {
     compact?: boolean;
     /** A script wrote something that is now committed. */
     onWrite?: () => void;
+    /** Goes into the editor, over what it had, every time a new one is given. */
+    script?: { sql: string };
 }
 
-export default function SqlWorkspace({ database, schema, initial, place, compact, onWrite }: Props) {
+export default function SqlWorkspace({ database, schema, initial, place, compact, onWrite, script }: Props) {
     const epoch = usePage().props.epoch;
     const key = `${epoch}:${place}`;
     const transactionKey = `${epoch}:${database}`;
@@ -124,6 +126,12 @@ export default function SqlWorkspace({ database, schema, initial, place, compact
             .then((current) => setTransaction(transactionKey, current.transaction))
             .catch(() => {});
     });
+
+    useEffect(() => {
+        if (script) {
+            editor.current?.replace(script.sql);
+        }
+    }, [script]);
 
     useEffect(() => {
         const controller = new AbortController();

@@ -40,7 +40,8 @@ export default function SqlConsole({ nav }: { nav: Nav | undefined }) {
     const database = nav?.database || props.connection?.database;
 
     // The SQL page is already an editor; a second one below it would only confuse.
-    if (!database || component === 'Sql/Editor') {
+    // Those pages have an editor of their own.
+    if (!database || component === 'Sql/Editor' || component === 'QueryBuilder/Index') {
         return null;
     }
 

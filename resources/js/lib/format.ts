@@ -54,3 +54,38 @@ export function formatMoment(iso: string | null): string {
 
     return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('es');
 }
+
+/** 3723 becomes `1 h 2 min`; under a minute keeps a decimal. */
+export function formatDuration(seconds: number | null | undefined): string {
+    if (seconds === null || seconds === undefined) {
+        return '—';
+    }
+
+    if (seconds < 1) {
+        return `${Math.max(0, Math.round(seconds * 1000))} ms`;
+    }
+
+    if (seconds < 60) {
+        return `${seconds.toLocaleString('es', { maximumFractionDigits: 1 })} s`;
+    }
+
+    const whole = Math.floor(seconds);
+    const days = Math.floor(whole / 86400);
+    const hours = Math.floor((whole % 86400) / 3600);
+    const minutes = Math.floor((whole % 3600) / 60);
+
+    if (days > 0) {
+        return `${days} d ${hours} h`;
+    }
+
+    return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min ${whole % 60} s`;
+}
+
+export function formatCount(value: number | null | undefined): string {
+    return value === null || value === undefined ? '—' : value.toLocaleString('es');
+}
+
+/** A moment the server gave in seconds since 1970, in the browser's time zone. */
+export function formatEpoch(seconds: number | null | undefined): string {
+    return seconds === null || seconds === undefined ? '—' : new Date(seconds * 1000).toLocaleString('es');
+}

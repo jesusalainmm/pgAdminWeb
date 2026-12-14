@@ -3,13 +3,14 @@ use laravel::prelude::*;
 
 use crate::config::pgweb::IMPORT_CEILING_MB;
 use crate::http::handlers::{
-    active_connection, connection_copies, connection_tests, connections, database_copies, database_operations,
-    database_privileges, database_sql, databases, encodings, extensions, home, relation_columns,
-    relation_constraint_validations, relation_constraints, relation_indexes, relation_maintenance, relation_operations,
-    relation_references, relation_rows, relation_search, relation_sql, relations, roles, schema_ddl, schema_operations,
-    schema_privileges, schema_relations, schema_sql, schema_tables, schema_truncations, schemas, sessions, settings,
-    settings_reload, sql_bookmarks, sql_cancellations, sql_changes, sql_completions, sql_explanations, sql_history,
-    sql_runs, sql_sessions, ssh_host_keys, tablespaces, tree_databases, tree_objects, tree_schemas,
+    active_connection, activity, activity_cancellations, connection_copies, connection_tests, connections,
+    database_copies, database_operations, database_privileges, database_sql, databases, designer, designer_layouts,
+    encodings, extensions, home, relation_columns, relation_constraint_validations, relation_constraints,
+    relation_indexes, relation_maintenance, relation_operations, relation_references, relation_rows, relation_search,
+    relation_sql, relations, roles, schema_ddl, schema_operations, schema_privileges, schema_relations, schema_sql,
+    schema_tables, schema_truncations, schemas, sessions, settings, settings_reload, sql_bookmarks, sql_cancellations,
+    sql_changes, sql_completions, sql_explanations, sql_history, sql_runs, sql_sessions, ssh_host_keys, tablespaces,
+    tree_databases, tree_objects, tree_schemas,
 };
 use crate::http::handlers::{
     database_exports, database_imports, downloads, exports, imports, relation_exports, relation_imports,
@@ -21,6 +22,7 @@ use crate::http::handlers::{
     relation_triggers, routine_calls, routine_definitions, routines, schema_sequences, schema_views, subscriptions,
     type_attributes, type_values, types, user_mappings,
 };
+use crate::http::handlers::{query_builder, query_builder_queries};
 use crate::http::middleware::{ensure_connected, ensure_root, redirect_if_connected};
 
 pub fn routes(route: &mut Router) {
@@ -41,6 +43,14 @@ pub fn routes(route: &mut Router) {
         route.delete("/databases/{database}", databases::destroy);
         route.get("/databases/{database}/operations", database_operations::show);
         route.post("/databases/{database}/copies", database_copies::store);
+        route.get("/databases/{database}/designer", designer::show);
+        route.post("/databases/{database}/designer/layout", designer_layouts::store);
+        route.delete("/databases/{database}/designer/layout", designer_layouts::destroy);
+        route.get("/databases/{database}/query-builder", query_builder::show);
+        route.post(
+            "/databases/{database}/query-builder/queries",
+            query_builder_queries::store,
+        );
         route.get("/databases/{database}/privileges", database_privileges::show);
         route.put("/databases/{database}/privileges", database_privileges::update);
 
@@ -292,6 +302,10 @@ pub fn routes(route: &mut Router) {
             "/databases/{database}/schemas/{schema}/{kind}/{name}/sql",
             relation_sql::show,
         );
+
+        route.get("/activity", activity::index);
+        route.post("/activity/{pid}/cancellation", activity_cancellations::store);
+        route.delete("/activity/{pid}", activity::destroy);
 
         route.get("/roles", roles::index);
         route.post("/roles", roles::store);
