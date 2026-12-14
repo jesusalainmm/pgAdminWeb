@@ -61,3 +61,7 @@ Las decisiones de diseño y las reglas que sorprenden están en [CLAUDE.md](CLAU
 ## Licencia
 
 [Apache 2.0](LICENSE).
+
+### Marcas
+
+PostgreSQL y el logotipo del elefante (Slonik) son marcas registradas de la PostgreSQL Community Association of Canada ([política de marcas](https://www.postgresql.org/about/policies/trademarks/)). El elefante se usa como icono de la aplicación ([public/favicon.ico](public/favicon.ico)) y no está cubierto por la licencia Apache 2.0 de este proyecto. PostgreAdmin es un proyecto independiente, sin afiliación ni respaldo de esa asociación.
