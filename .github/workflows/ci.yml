@@ -59,6 +59,13 @@ jobs:
             - name: Start PostgreSQL ${{ matrix.pg }}
               run: docker compose -f docker/compose.yml up -d --wait pg${{ matrix.pg }}
 
+            # The dump tests need a pg_dump at least as new as the server; the runner's own is older.
+            - name: Install the PostgreSQL 19 client programs
+              run: |
+                  sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+                  sudo apt-get install -y postgresql-client-19
+                  echo "PGWEB_PG_DUMP=/usr/lib/postgresql/19/bin" >> "$GITHUB_ENV"
+
             - uses: dtolnay/rust-toolchain@stable
 
             - uses: Swatinem/rust-cache@v2

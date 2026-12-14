@@ -19,6 +19,7 @@ import {
     saveDraft,
     setTransaction,
     tabId,
+    RISK_LABELS,
     TREE_STALE,
     updateWorkspace,
     useTransaction,
@@ -26,7 +27,6 @@ import {
     type Completion,
     type DoneReply,
     type ExplainReply,
-    type Risk,
     type RiskyStatement,
     type RunReply,
     type TransactionState,
@@ -49,14 +49,6 @@ const TIMEOUTS: [string, string][] = [
     ['300', '5 min'],
     ['600', '10 min'],
 ];
-
-const RISKS: Record<Risk, string> = {
-    drop: 'DROP: elimina un objeto y lo que contiene.',
-    truncate: 'TRUNCATE: borra todas las filas.',
-    alter_drop: 'ALTER … DROP: elimina una columna, restricción u otra parte.',
-    delete_all: 'DELETE sin WHERE: borra todas las filas.',
-    update_all: 'UPDATE sin WHERE: cambia todas las filas.',
-};
 
 const selectClass =
     'rounded border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white';
@@ -435,7 +427,13 @@ export default function SqlWorkspace({ database, schema, initial, place, compact
 
             {/* What is still shown from the run before is dimmed, so it doesn't pass for the answer to this one. */}
             <div aria-busy={work.running} className={work.running ? 'opacity-50' : undefined}>
-                <Results database={database} reply={work.reply} onGoTo={goTo} onSaved={saved} />
+                <Results
+                    database={database}
+                    reply={work.reply}
+                    script={work.ran?.sql ?? null}
+                    onGoTo={goTo}
+                    onSaved={saved}
+                />
             </div>
 
             <Library
@@ -466,7 +464,7 @@ export default function SqlWorkspace({ database, schema, initial, place, compact
                             </code>
                             {statement.reasons.map((reason) => (
                                 <span key={reason} className="block text-xs text-red-700 dark:text-red-400">
-                                    {RISKS[reason]}
+                                    {RISK_LABELS[reason]}
                                 </span>
                             ))}
                         </li>

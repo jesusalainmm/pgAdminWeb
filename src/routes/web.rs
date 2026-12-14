@@ -1,6 +1,7 @@
-use laravel::http::middleware::{LimitBody, Throttle, Timeout};
+use laravel::http::middleware::{LimitBody, LimitUploads, Throttle, Timeout};
 use laravel::prelude::*;
 
+use crate::config::pgweb::IMPORT_CEILING_MB;
 use crate::http::handlers::{
     active_connection, connection_copies, connection_tests, connections, database_copies, database_operations,
     database_privileges, database_sql, databases, encodings, extensions, home, relation_columns,
@@ -9,6 +10,10 @@ use crate::http::handlers::{
     schema_privileges, schema_relations, schema_sql, schema_tables, schema_truncations, schemas, sessions, settings,
     settings_reload, sql_bookmarks, sql_cancellations, sql_changes, sql_completions, sql_explanations, sql_history,
     sql_runs, sql_sessions, tablespaces, tree_databases, tree_objects, tree_schemas,
+};
+use crate::http::handlers::{
+    database_exports, database_imports, downloads, exports, imports, relation_exports, relation_imports,
+    schema_exports, sql_exports,
 };
 use crate::http::middleware::{ensure_connected, ensure_root, redirect_if_connected};
 
@@ -197,6 +202,43 @@ pub fn routes(route: &mut Router) {
 
         route.get("/tablespaces", tablespaces::index);
         route.get("/encodings", encodings::index);
+
+        // A dump answers once `pg_dump` writes, which in a large database is not at once.
+        route.get("/export", exports::show);
+        route
+            .post("/exports", exports::store)
+            .middleware(Timeout::after(10.minutes()));
+        route.get("/databases/{database}/export", database_exports::show);
+        route
+            .post("/databases/{database}/exports", database_exports::store)
+            .middleware(Timeout::after(10.minutes()));
+        route.get("/databases/{database}/schemas/{schema}/export", schema_exports::show);
+        route.get(&format!("{base}/export"), relation_exports::show);
+        route
+            .post(&format!("{base}/exports"), relation_exports::store)
+            .middleware(Timeout::after(10.minutes()));
+        route
+            .post("/databases/{database}/sql/exports", sql_exports::store)
+            .middleware(Timeout::after(11.minutes()))
+            .middleware(LimitBody::megabytes(8));
+        route.get("/downloads/{ticket}", downloads::show);
+
+        // The configured limit is checked by the handlers; this one only keeps the upload from being endless.
+        let upload = IMPORT_CEILING_MB as usize + 1;
+
+        route.get("/import", imports::index);
+        route.get("/imports/{id}", imports::show);
+        route.delete("/imports/{id}", imports::destroy);
+        route.get("/databases/{database}/import", database_imports::show);
+        route
+            .post("/databases/{database}/imports", database_imports::store)
+            .middleware(LimitUploads::megabytes(upload))
+            .middleware(Timeout::after(10.minutes()));
+        route.get(&format!("{base}/import"), relation_imports::show);
+        route
+            .post(&format!("{base}/imports"), relation_imports::store)
+            .middleware(LimitUploads::megabytes(upload))
+            .middleware(Timeout::after(10.minutes()));
 
         route.get("/tree/databases", tree_databases::index);
         route.get("/tree/databases/{database}/schemas", tree_schemas::index);

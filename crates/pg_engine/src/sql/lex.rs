@@ -28,67 +28,51 @@ pub(super) struct Token {
 /// say what is wrong with it. `backslashes` says whether a plain string reads `\'` as a quote, which is what a server
 /// with `standard_conforming_strings = off` does.
 pub(super) fn tokens(sql: &str, backslashes: bool) -> Vec<Token> {
-    let bytes = sql.as_bytes();
-    let mut tokens = Vec::new();
     let mut at = 0;
 
-    while at < bytes.len() {
-        let start = at;
-        let byte = bytes[at];
+    std::iter::from_fn(|| {
+        let token = next_token(sql, at, backslashes)?;
+        at = token.end;
 
-        if byte.is_ascii_whitespace() {
-            at += 1;
-            continue;
-        }
+        Some(token)
+    })
+    .collect()
+}
 
-        let kind = if bytes[at..].starts_with(b"--") {
-            at = bytes[at..]
-                .iter()
-                .position(|byte| matches!(byte, b'\n' | b'\r'))
-                .map_or(bytes.len(), |end| at + end);
-            Kind::Comment
-        } else if bytes[at..].starts_with(b"/*") {
-            at = block_comment(bytes, at);
-            Kind::Comment
-        } else if byte == b'\'' {
-            at = quoted(bytes, at, b'\'', backslashes);
+/// The first token at or after `from`, or `None` when only blanks are left.
+pub(super) fn next_token(sql: &str, from: usize, backslashes: bool) -> Option<Token> {
+    let bytes = sql.as_bytes();
+    let mut at = from;
+
+    while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+
+    let byte = *bytes.get(at)?;
+    let start = at;
+    let kind = if bytes[at..].starts_with(b"--") {
+        at = bytes[at..]
+            .iter()
+            .position(|byte| matches!(byte, b'\n' | b'\r'))
+            .map_or(bytes.len(), |end| at + end);
+        Kind::Comment
+    } else if bytes[at..].starts_with(b"/*") {
+        at = block_comment(bytes, at);
+        Kind::Comment
+    } else if byte == b'\'' {
+        at = quoted(bytes, at, b'\'', backslashes);
+        Kind::Text
+    } else if byte == b'"' {
+        at = quoted(bytes, at, b'"', false);
+        Kind::Quoted
+    } else if byte == b'$' {
+        if let Some(end) = dollar_quoted(bytes, at) {
+            at = end;
             Kind::Text
-        } else if byte == b'"' {
-            at = quoted(bytes, at, b'"', false);
-            Kind::Quoted
-        } else if byte == b'$' {
-            if let Some(end) = dollar_quoted(bytes, at) {
-                at = end;
-                Kind::Text
-            } else if bytes.get(at + 1).is_some_and(u8::is_ascii_digit) {
-                at += 1;
+        } else if bytes.get(at + 1).is_some_and(u8::is_ascii_digit) {
+            at += 1;
 
-                while bytes.get(at).is_some_and(u8::is_ascii_digit) {
-                    at += 1;
-                }
-
-                Kind::Number
-            } else {
-                at += 1;
-                Kind::Symbol
-            }
-        } else if starts_word(byte) {
-            while bytes.get(at).is_some_and(|&byte| continues_word(byte)) {
-                at += 1;
-            }
-
-            // `E'...'` is one string, with backslash escapes whatever the server says about plain ones.
-            if matches!(&bytes[start..at], b"e" | b"E") && bytes.get(at) == Some(&b'\'') {
-                at = quoted(bytes, at, b'\'', true);
-                Kind::Text
-            } else {
-                Kind::Word
-            }
-        } else if byte.is_ascii_digit() {
-            while bytes
-                .get(at)
-                .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'.')
-            {
+            while bytes.get(at).is_some_and(u8::is_ascii_digit) {
                 at += 1;
             }
 
@@ -96,12 +80,39 @@ pub(super) fn tokens(sql: &str, backslashes: bool) -> Vec<Token> {
         } else {
             at += 1;
             Kind::Symbol
-        };
+        }
+    } else if starts_word(byte) {
+        while bytes.get(at).is_some_and(|&byte| continues_word(byte)) {
+            at += 1;
+        }
 
-        tokens.push(Token { kind, start, end: at });
-    }
+        // `E'...'` is one string, with backslash escapes whatever the server says about plain ones.
+        if matches!(&bytes[start..at], b"e" | b"E") && bytes.get(at) == Some(&b'\'') {
+            at = quoted(bytes, at, b'\'', true);
+            Kind::Text
+        } else {
+            Kind::Word
+        }
+    } else if byte.is_ascii_digit() {
+        while bytes
+            .get(at)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'.')
+        {
+            at += 1;
+        }
 
-    tokens
+        Kind::Number
+    } else {
+        at += 1;
+        Kind::Symbol
+    };
+
+    // A backslash at the very end of a string can step past it.
+    Some(Token {
+        kind,
+        start,
+        end: at.min(bytes.len()),
+    })
 }
 
 /// Letters, `_` and everything outside ASCII, so no character is ever cut in two.

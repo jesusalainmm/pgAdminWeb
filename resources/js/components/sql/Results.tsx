@@ -1,8 +1,17 @@
-import { faCircleExclamation, faLocationArrow, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import {
+    faCircleExclamation,
+    faFileExport,
+    faLocationArrow,
+    faTriangleExclamation,
+} from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import clsx from 'clsx';
 import { useState, type ReactNode } from 'react';
-import type { DbError, DoneReply, Notice, StatementResult, TransactionState, Workspace } from '../../lib/sql';
+import { urls } from '../../lib/navigation';
+import { tabId, type DbError, type DoneReply, type Notice, type StatementResult } from '../../lib/sql';
+import type { TransactionState, Workspace } from '../../lib/sql';
+import ExportForm from '../transfer/ExportForm';
+import Modal, { ModalBody } from '../ui/Modal';
 import ExplainTree from './ExplainTree';
 import ResultGrid from './ResultGrid';
 
@@ -100,6 +109,9 @@ function Lost() {
     );
 }
 
+/** The statements whose rows can be asked for again, whole. */
+const QUERIES = ['SELECT', 'WITH', 'VALUES', 'TABLE'];
+
 /** The result to open on: the one that failed, or else the last with something to read. */
 function preferred(results: StatementResult[]): number {
     const failed = results.findIndex((result) => result.error);
@@ -116,13 +128,17 @@ function preferred(results: StatementResult[]): number {
 interface Props {
     database: string;
     reply: Workspace['reply'];
+    /** The script that was run for `reply`. */
+    script: string | null;
     onGoTo: (position: number) => void;
     /** A cell was saved: `next` is `reply` with the row as it is now. */
     onSaved: (reply: DoneReply, next: DoneReply, transaction: TransactionState) => void;
 }
 
-export default function Results({ database, reply, onGoTo, onSaved }: Props) {
+export default function Results({ database, reply, script, onGoTo, onSaved }: Props) {
     const [choice, setChoice] = useState<{ reply: Workspace['reply']; index: number }>({ reply, index: -1 });
+    // The result being exported, as long as it is still the one of its reply.
+    const [exporting, setExporting] = useState<StatementResult | null>(null);
 
     if (!reply) {
         return (
@@ -204,7 +220,33 @@ export default function Results({ database, reply, onGoTo, onSaved }: Props) {
                         <code className="max-w-full truncate font-mono text-xs">{result.sql}</code>
                         <span className="font-medium">{summary(result)}</span>
                         <span className="text-xs text-gray-400">{count(result.durationMs)} ms</span>
+                        {!result.error && result.columns.length > 0 && QUERIES.includes(result.verb) && script && (
+                            <button
+                                type="button"
+                                onClick={() => setExporting(result)}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 underline dark:text-blue-400"
+                            >
+                                <FontAwesomeIcon icon={faFileExport} />
+                                Exportar
+                            </button>
+                        )}
                     </p>
+
+                    <Modal open={exporting === result} onClose={() => setExporting(null)} title="Exportar el resultado">
+                        <ModalBody>
+                            <ExportForm
+                                url={urls.sqlExports(database)}
+                                formats={['csv', 'json']}
+                                extra={{ tab: tabId(), script, statement: index }}
+                                note={
+                                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                                        La consulta se vuelve a ejecutar y se exportan todas sus filas. No ve los
+                                        cambios que esta pestaña no haya confirmado.
+                                    </p>
+                                }
+                            />
+                        </ModalBody>
+                    </Modal>
 
                     <Notices notices={result.notices} />
 

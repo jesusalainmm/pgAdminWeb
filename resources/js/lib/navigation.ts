@@ -34,6 +34,7 @@ export const urls = {
     /** The SQL editor of a database: the page, and where its scripts are sent. */
     sql: (database: string) => `${urls.database(database)}/sql`,
     sqlCancellations: (database: string) => `${urls.sql(database)}/cancellations`,
+    sqlExports: (database: string) => `${urls.sql(database)}/exports`,
     sqlChanges: (database: string) => `${urls.sql(database)}/changes`,
     sqlExplanations: (database: string) => `${urls.sql(database)}/explanations`,
     sqlSession: (database: string, tab: string) => `${urls.sql(database)}/sessions/${enc(tab)}`,
@@ -45,6 +46,24 @@ export const urls = {
     databaseOperations: (database: string) => `${urls.database(database)}/operations`,
     databasePrivileges: (database: string) => `${urls.database(database)}/privileges`,
     databaseCopies: (database: string) => `${urls.database(database)}/copies`,
+    serverExport: () => '/export',
+    serverExports: () => '/exports',
+    serverImport: () => '/import',
+    /** What an import that was started has got to. A `DELETE` cancels it. */
+    importStatus: (id: string) => `/imports/${enc(id)}`,
+    databaseExport: (database: string) => `${urls.database(database)}/export`,
+    databaseExports: (database: string) => `${urls.database(database)}/exports`,
+    databaseImport: (database: string) => `${urls.database(database)}/import`,
+    databaseImports: (database: string) => `${urls.database(database)}/imports`,
+    schemaExport: (database: string, schema: string) => `${urls.schema(database, schema)}/export`,
+    relationExport: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/export`,
+    relationExports: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/exports`,
+    relationImport: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/import`,
+    relationImports: (database: string, schema: string, kind: string, name: string) =>
+        `${urls.relation(database, schema, kind, name)}/imports`,
     schemas: (database: string) => `${urls.database(database)}/schemas`,
     schema: (database: string, schema: string) => `/databases/${enc(database)}/schemas/${enc(schema)}`,
     schemaOperations: (database: string, schema: string) => `${urls.schema(database, schema)}/operations`,
@@ -146,8 +165,8 @@ export const TABS: Record<Level, TabDef[]> = {
             icon: faLanguage,
             href: () => '/encodings',
         },
-        { id: 'export', label: 'Exportar', icon: faFileExport },
-        { id: 'import', label: 'Importar', icon: faFileImport },
+        { id: 'export', label: 'Exportar', icon: faFileExport, href: () => urls.serverExport() },
+        { id: 'import', label: 'Importar', icon: faFileImport, href: () => urls.serverImport() },
     ],
     database: [
         {
@@ -158,8 +177,8 @@ export const TABS: Record<Level, TabDef[]> = {
         },
         { id: 'sql', label: 'SQL', icon: faCode, href: (nav) => urls.sql(nav.database) },
         { id: 'search', label: 'Buscar', icon: faMagnifyingGlass },
-        { id: 'export', label: 'Exportar', icon: faFileExport },
-        { id: 'import', label: 'Importar', icon: faFileImport },
+        { id: 'export', label: 'Exportar', icon: faFileExport, href: (nav) => urls.databaseExport(nav.database) },
+        { id: 'import', label: 'Importar', icon: faFileImport, href: (nav) => urls.databaseImport(nav.database) },
         {
             id: 'operations',
             label: 'Operaciones',
@@ -187,6 +206,12 @@ export const TABS: Record<Level, TabDef[]> = {
             label: 'SQL',
             icon: faCode,
             href: (nav) => urls.schemaSql(nav.database, nav.schema ?? ''),
+        },
+        {
+            id: 'export',
+            label: 'Exportar',
+            icon: faFileExport,
+            href: (nav) => urls.schemaExport(nav.database, nav.schema ?? ''),
         },
         {
             id: 'privileges',
@@ -235,8 +260,19 @@ export const TABS: Record<Level, TabDef[]> = {
             kinds: ['tables'],
             href: (nav) => urls.relationNewRow(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
         },
-        { id: 'export', label: 'Exportar', icon: faFileExport },
-        { id: 'import', label: 'Importar', icon: faFileImport },
+        {
+            id: 'export',
+            label: 'Exportar',
+            icon: faFileExport,
+            href: (nav) => urls.relationExport(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
+        },
+        {
+            id: 'import',
+            label: 'Importar',
+            icon: faFileImport,
+            kinds: ['tables'],
+            href: (nav) => urls.relationImport(nav.database, nav.schema ?? '', nav.kind ?? '', nav.object ?? ''),
+        },
         { id: 'privileges', label: 'Privilegios', icon: faShieldHalved },
         {
             id: 'operations',
@@ -267,6 +303,13 @@ export const PAGE_LEVELS: Record<string, { level: Level; tab: string }> = {
     'Relations/Search': { level: 'relation', tab: 'search' },
     'Relations/Insert': { level: 'relation', tab: 'insert' },
     'Relations/Edit': { level: 'relation', tab: 'browse' },
+    'Export/Server': { level: 'server', tab: 'export' },
+    'Export/Database': { level: 'database', tab: 'export' },
+    'Export/Schema': { level: 'schema', tab: 'export' },
+    'Export/Relation': { level: 'relation', tab: 'export' },
+    'Import/Server': { level: 'server', tab: 'import' },
+    'Import/Database': { level: 'database', tab: 'import' },
+    'Import/Relation': { level: 'relation', tab: 'import' },
 };
 
 /** The level and tab of a page. The SQL editor is one page reached from three levels, told apart by where it is. */

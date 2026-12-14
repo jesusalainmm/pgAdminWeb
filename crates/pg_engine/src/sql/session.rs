@@ -17,6 +17,7 @@ use crate::browse;
 use crate::connect::{Canceller, Client, Notice, connect_with_notices};
 use crate::edit::{self, Change, Value};
 use crate::error::{DbError, Error, Result};
+use crate::export::Context;
 use crate::params::ConnectionParams;
 
 pub const DEFAULT_ROWS: usize = 200;
@@ -213,6 +214,32 @@ impl EditorSession {
     }
 
     /// Asks the server to stop the statement that is running, if any.
+    /// What a query run here is read with, to read the same when it is exported on another connection. `None` while
+    /// something else runs, or in a failed transaction: the connection then has no more to say than its defaults.
+    pub async fn export_context(&self) -> Option<Context> {
+        let connection = self.connection.try_lock().ok()?;
+
+        if self.state() == TransactionState::Failed {
+            return None;
+        }
+
+        let row = connection
+            .client
+            .query_one(
+                "SELECT pg_catalog.current_setting('search_path'), current_user::text,
+                        pg_catalog.current_setting('TimeZone')",
+                &[],
+            )
+            .await
+            .ok()?;
+
+        Some(Context {
+            search_path: Some(row.get(0)),
+            role: Some(row.get(1)),
+            time_zone: Some(row.get(2)),
+        })
+    }
+
     pub async fn cancel(&self) -> Result<()> {
         self.canceller.cancel().await
     }

@@ -6,7 +6,7 @@
 
 use serde::Serialize;
 
-use super::lex::{Kind, Token, tokens};
+use super::lex::{Kind, Token, next_token, tokens};
 
 /// What running a statement can destroy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -64,64 +64,150 @@ pub struct Statement<'a> {
 /// The statements of a script, as `psql` would cut them: at each `;` that isn't inside a string, a comment,
 /// parentheses or the `BEGIN ATOMIC ... END` body of a function.
 pub fn split(script: &str, backslashes: bool) -> Vec<Statement<'_>> {
-    let mut statements = Vec::new();
-    let mut parts: Vec<Part> = Vec::new();
-    let mut span: Option<(usize, usize)> = None;
-    let mut parentheses = 0_usize;
-    let mut blocks = 0_usize;
-    // Characters before `counted` bytes, so that each offset doesn't count the script from the start again.
-    let (mut counted, mut characters) = (0, 0);
-    let mut finish = |span: &mut Option<(usize, usize)>, parts: &mut Vec<Part>| {
-        if let Some((start, end)) = span.take() {
-            characters += script[counted..start].chars().count();
-            counted = start;
-            statements.push(Statement {
-                text: &script[start..end],
-                offset: characters,
-                parts: std::mem::take(parts),
-            });
+    let mut splitter = Splitter::new(script, backslashes);
+
+    std::iter::from_fn(|| splitter.next_statement()).collect()
+}
+
+/// `split`, one statement at a time, for a file whose text holds things that aren't SQL between its statements.
+pub(super) struct Splitter<'a> {
+    script: &'a str,
+    backslashes: bool,
+    /// The byte where reading goes on.
+    at: usize,
+    /// Bytes counted so far, and the characters and lines in them, so that no count starts from the start again.
+    counted: usize,
+    characters: usize,
+    lines: usize,
+}
+
+impl<'a> Splitter<'a> {
+    pub(super) fn new(script: &'a str, backslashes: bool) -> Self {
+        Self {
+            script,
+            backslashes,
+            at: 0,
+            counted: 0,
+            characters: 0,
+            lines: 0,
         }
-    };
-
-    for Token { kind, start, end } in tokens(script, backslashes) {
-        if kind == Kind::Comment {
-            continue;
-        }
-
-        let value = match kind {
-            Kind::Word => script[start..end].to_lowercase(),
-            Kind::Symbol => script[start..end].to_owned(),
-            _ => String::new(),
-        };
-
-        if kind == Kind::Symbol {
-            match value.as_str() {
-                ";" if parentheses == 0 && blocks == 0 => {
-                    finish(&mut span, &mut parts);
-                    continue;
-                }
-                "(" => parentheses += 1,
-                ")" => parentheses = parentheses.saturating_sub(1),
-                _ => {}
-            }
-        }
-
-        if kind == Kind::Word && parentheses == 0 && defines_routine(&parts) {
-            match value.as_str() {
-                "begin" => blocks += 1,
-                "case" if blocks > 0 => blocks += 1,
-                "end" => blocks = blocks.saturating_sub(1),
-                _ => {}
-            }
-        }
-
-        span = Some((span.map_or(start, |(first, _)| first), end));
-        parts.push(Part { kind, value });
     }
 
-    finish(&mut span, &mut parts);
+    pub(super) fn position(&self) -> usize {
+        self.at
+    }
 
-    statements
+    /// Goes on reading at byte `at`, past what was read by other means.
+    pub(super) fn skip_to(&mut self, at: usize) {
+        self.at = at.clamp(self.at, self.script.len());
+    }
+
+    /// The line, from 1, of byte `at`. It only counts forwards.
+    pub(super) fn line(&mut self, at: usize) -> usize {
+        self.count(at);
+
+        self.lines + 1
+    }
+
+    fn count(&mut self, to: usize) {
+        if to > self.counted {
+            let passed = &self.script[self.counted..to];
+
+            self.characters += passed.chars().count();
+            self.lines += passed.bytes().filter(|&byte| byte == b'\n').count();
+            self.counted = to;
+        }
+    }
+
+    /// A psql command such as `\restrict`, first on its line between two statements: it is taken whole, to the end of
+    /// the line, with the byte it starts at.
+    pub(super) fn meta_command(&mut self) -> Option<(usize, &'a str)> {
+        let mut from = self.at;
+
+        let token = loop {
+            let token = next_token(self.script, from, self.backslashes)?;
+
+            if token.kind != Kind::Comment {
+                break token;
+            }
+
+            from = token.end;
+        };
+        let before = &self.script[..token.start];
+        let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+        let first = before[line_start..].trim().is_empty();
+
+        if !first || !self.script[token.start..].starts_with('\\') {
+            return None;
+        }
+
+        let rest = &self.script[token.start..];
+        let length = rest.find('\n').unwrap_or(rest.len());
+
+        self.at = token.start + length;
+
+        Some((token.start, rest[..length].trim_end()))
+    }
+
+    pub(super) fn next_statement(&mut self) -> Option<Statement<'a>> {
+        let mut parts: Vec<Part> = Vec::new();
+        let mut span: Option<(usize, usize)> = None;
+        let mut parentheses = 0_usize;
+        let mut blocks = 0_usize;
+
+        while let Some(Token { kind, start, end }) = next_token(self.script, self.at, self.backslashes) {
+            self.at = end;
+
+            if kind == Kind::Comment {
+                continue;
+            }
+
+            let value = match kind {
+                Kind::Word => self.script[start..end].to_lowercase(),
+                Kind::Symbol => self.script[start..end].to_owned(),
+                _ => String::new(),
+            };
+
+            if kind == Kind::Symbol {
+                match value.as_str() {
+                    ";" if parentheses == 0 && blocks == 0 => {
+                        if let Some(span) = span {
+                            return Some(self.statement(span, parts));
+                        }
+
+                        continue;
+                    }
+                    "(" => parentheses += 1,
+                    ")" => parentheses = parentheses.saturating_sub(1),
+                    _ => {}
+                }
+            }
+
+            if kind == Kind::Word && parentheses == 0 && defines_routine(&parts) {
+                match value.as_str() {
+                    "begin" => blocks += 1,
+                    "case" if blocks > 0 => blocks += 1,
+                    "end" => blocks = blocks.saturating_sub(1),
+                    _ => {}
+                }
+            }
+
+            span = Some((span.map_or(start, |(first, _)| first), end));
+            parts.push(Part { kind, value });
+        }
+
+        span.map(|span| self.statement(span, parts))
+    }
+
+    fn statement(&mut self, (start, end): (usize, usize), parts: Vec<Part>) -> Statement<'a> {
+        self.count(start);
+
+        Statement {
+            text: &self.script[start..end],
+            offset: self.characters,
+            parts,
+        }
+    }
 }
 
 /// `CREATE [OR REPLACE] FUNCTION | PROCEDURE`: only these have bodies with `;` inside and no quotes around.
@@ -167,6 +253,34 @@ impl Statement<'_> {
             && self.parts.iter().any(|part| part.is("stdin") || part.is("stdout"));
 
         streams.then_some("COPY ... FROM STDIN y TO STDOUT no se admiten en el editor.")
+    }
+
+    /// `COPY … FROM STDIN`, whose rows follow the statement in a script file.
+    pub fn copies_from_stdin(&self) -> bool {
+        self.parts.first().is_some_and(|part| part.is("copy"))
+            && outermost(&self.parts)
+                .zip(outermost(&self.parts).skip(1))
+                .any(|((_, from), (_, stdin))| from.is("from") && stdin.is("stdin"))
+    }
+
+    /// A query that can be put inside `COPY (…) TO STDOUT` or `FROM (…)` as it is: it only reads, and every
+    /// parenthesis it closes is one it opened, so nothing of it can end the one around it.
+    pub fn is_exportable(&self) -> bool {
+        let mut depth = 0_usize;
+
+        for part in &self.parts {
+            if part.symbol("(") {
+                depth += 1;
+            } else if part.symbol(")") {
+                let Some(outer) = depth.checked_sub(1) else {
+                    return false;
+                };
+
+                depth = outer;
+            }
+        }
+
+        depth == 0 && self.is_query()
     }
 
     pub fn has_parentheses(&self) -> bool {

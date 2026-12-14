@@ -59,6 +59,15 @@ export type ChangeReply =
 
 export type Risk = 'drop' | 'truncate' | 'alter_drop' | 'delete_all' | 'update_all';
 
+/** What a statement that needs a yes does. */
+export const RISK_LABELS: Record<Risk, string> = {
+    drop: 'DROP: elimina un objeto y lo que contiene.',
+    truncate: 'TRUNCATE: borra todas las filas.',
+    alter_drop: 'ALTER … DROP: elimina una columna, restricción u otra parte.',
+    delete_all: 'DELETE sin WHERE: borra todas las filas.',
+    update_all: 'UPDATE sin WHERE: cambia todas las filas.',
+};
+
 export interface RiskyStatement {
     number: number;
     sql: string;

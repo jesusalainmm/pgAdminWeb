@@ -90,3 +90,58 @@ export async function sendJson<T>(method: 'POST' | 'DELETE', url: string, body?:
 
     return (await response.json()) as T;
 }
+
+/** A background upload that answers JSON, telling how much of the file has gone. `fetch` can't tell. */
+export function sendFile<T>(url: string, form: FormData, onProgress: (fraction: number) => void): Promise<T> {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        const address = new URL(url, window.location.href).href;
+
+        request.open('POST', address);
+        request.setRequestHeader('Accept', 'application/json');
+        request.setRequestHeader('X-XSRF-TOKEN', xsrfToken());
+
+        if (epoch) {
+            request.setRequestHeader('X-Connection-Epoch', epoch);
+        }
+
+        request.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
+        request.onerror = () => reject(new ApiError(0, 'Se perdió la conexión al enviar el archivo.'));
+        request.onload = () => {
+            const { status } = request;
+
+            // The session ended (the redirect was followed to the login) or another tab switched the connection.
+            if (status === 409 || status === 419 || request.responseURL !== address) {
+                router.reload();
+                reject(new ApiError(status, 'La sesión cambió. Recargando…'));
+
+                return;
+            }
+
+            let body: unknown = null;
+
+            try {
+                body = JSON.parse(request.responseText);
+            } catch {
+                // Not JSON: the status says enough.
+            }
+
+            if (status >= 200 && status < 300 && body !== null) {
+                resolve(body as T);
+
+                return;
+            }
+
+            const errors = (body as { errors?: Record<string, string[]> } | null)?.errors;
+            const message = status === 413 ? 'El archivo es demasiado grande.' : POST_FAILURES[status];
+
+            reject(
+                new ApiError(
+                    status,
+                    Object.values(errors ?? {})[0]?.[0] ?? message ?? 'No se pudo completar la petición.',
+                ),
+            );
+        };
+        request.send(form);
+    });
+}

@@ -25,9 +25,25 @@ pub struct Pgweb {
     /// Minutes without requests before a server connection is closed.
     #[env("PGWEB_IDLE_MINUTES", default = 30)]
     pub idle_minutes: u64,
+
+    /// The `pg_dump` for full dumps, or its folder. Unset, the one on `PATH` or the newest installed. It has to be at
+    /// least as new as the servers it dumps.
+    #[env("PGWEB_PG_DUMP")]
+    pub pg_dump: Option<String>,
+
+    /// The largest file that can be imported, in megabytes.
+    #[env("PGWEB_MAX_IMPORT_MB", default = 64)]
+    pub max_import_mb: u64,
 }
 
+/// The most an upload may weigh whatever `PGWEB_MAX_IMPORT_MB` says: an import is held in memory while it runs.
+pub const IMPORT_CEILING_MB: u64 = 256;
+
 impl Pgweb {
+    pub fn import_limit_mb(&self) -> u64 {
+        self.max_import_mb.clamp(1, IMPORT_CEILING_MB)
+    }
+
     pub fn login_host_allowed(&self, host: &str) -> bool {
         if self.allowed_login_hosts.iter().all(|pattern| pattern.trim().is_empty()) {
             return host.eq_ignore_ascii_case(&self.default_host);
@@ -68,6 +84,8 @@ mod tests {
             allowed_profile_hosts: vec![],
             root_roles: vec![],
             idle_minutes: 30,
+            pg_dump: None,
+            max_import_mb: 64,
         }
     }
 
