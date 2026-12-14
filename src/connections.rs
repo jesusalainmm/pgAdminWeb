@@ -9,6 +9,7 @@ use std::time::Duration;
 use laravel::config::Section;
 use laravel::crypt;
 use laravel::prelude::*;
+use pg_engine::tunnel::SshError;
 use pg_engine::{ActiveConnection, ConnectionParams, PooledClient, Registry, ServerInfo, SslMode, SslOptions, catalog};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -86,6 +87,9 @@ pub struct ConnectionView {
     pub ssl: bool,
     pub color: Option<String>,
     pub read_only: bool,
+    /// The SSH server the connection goes through, if any.
+    #[serde(default)]
+    pub via: Option<String>,
 }
 
 impl ConnectionView {
@@ -101,6 +105,7 @@ impl ConnectionView {
             ssl: info.ssl,
             color: profile.and_then(|profile| profile.color.clone()),
             read_only: params.session.read_only,
+            via: params.tunnel.as_ref().map(|tunnel| tunnel.host().to_owned()),
         }
     }
 }
@@ -245,7 +250,7 @@ impl Connections {
             return Ok(active);
         }
 
-        let active = ActiveConnection::open(self.active_params(session).await?).await?;
+        let active = ActiveConnection::open(self.session_params(session).await?).await?;
 
         Ok(self.registry.set(&key, active))
     }
@@ -287,7 +292,13 @@ impl Connections {
         Ok(serde_json::from_str(&crypt::decrypt_string(&sealed)?)?)
     }
 
+    /// How the live connection was made, for work that opens connections of its own. They share its SSH tunnel.
     pub async fn active_params(&self, session: &Session) -> laravel::Result<ConnectionParams> {
+        Ok(self.current(session).await?.params().clone())
+    }
+
+    /// The same, built anew from what the session holds: what reconnecting starts from.
+    async fn session_params(&self, session: &Session) -> laravel::Result<ConnectionParams> {
         match active_target(session) {
             Target::Principal => Ok(self.principal(session)?.params()),
             Target::Profile(id) => {
@@ -349,6 +360,28 @@ pub fn describe(error: &pg_engine::Error) -> String {
         Error::Connect(message) => format!("No se pudo conectar con el servidor: {message}"),
         Error::Tls(message) => format!("Falló la conexión segura: {message}"),
         Error::Invalid(message) => format!("Datos de conexión no válidos: {message}"),
+        Error::Ssh(error) => describe_ssh(error),
+    }
+}
+
+fn describe_ssh(error: &SshError) -> String {
+    match error {
+        SshError::Unreachable(reason) => format!("No se pudo conectar con el servidor SSH: {reason}"),
+        SshError::HostKeyChanged(key) => format!(
+            "El servidor SSH presenta otra huella ({} {}). Puede que lo hayan reinstalado o que alguien esté \
+             interceptando la conexión: compruébalo antes de aceptarla.",
+            key.algorithm, key.fingerprint
+        ),
+        SshError::Rejected => "El servidor SSH rechazó el usuario, la contraseña o la clave.".to_owned(),
+        SshError::UnreadableKey(_) => {
+            "No se pudo leer la clave privada SSH. Comprueba que esté completa y la frase de paso.".to_owned()
+        }
+        SshError::ForwardingDenied => {
+            "El servidor SSH no permite reenviar conexiones a ese destino (AllowTcpForwarding).".to_owned()
+        }
+        SshError::TargetUnreachable { host, port } => {
+            format!("El servidor SSH no puede conectar con {host}:{port}.")
+        }
     }
 }
 

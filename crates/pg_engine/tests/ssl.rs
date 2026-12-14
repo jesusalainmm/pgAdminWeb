@@ -1,11 +1,15 @@
-//! Needs the TLS-only server: `docker compose -f docker/compose.yml up -d --wait pgssl`,
+//! Needs the TLS-only server: `docker compose -f docker/compose.yml up -d --wait pgssl bastion`,
 //! then `cargo test -p pg_engine -- --ignored`.
 
 mod common;
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use pg_engine::tunnel::{SshAuth, SshOptions, Tunnel, host_key};
 use pg_engine::{Client, ConnectionParams, Error, Secret, SslMode, connect};
 
-use common::{certs, ssl_params};
+use common::{BASTION, certs, code, ssl_params};
 
 fn params(mode: SslMode, with_ca: bool) -> ConnectionParams {
     let mut params = ssl_params();
@@ -83,4 +87,53 @@ async fn a_role_can_log_in_with_a_client_certificate() {
     let client = open(&params).await;
     assert_eq!(client.info().session_user, "certuser");
     assert!(client.info().ssl);
+}
+
+/// A tunnel through the bastion, which reaches this server as `pgssl` and as its container name.
+async fn tunnel() -> Arc<Tunnel> {
+    let limit = Duration::from_secs(10);
+    let options = SshOptions {
+        host: BASTION.0.to_owned(),
+        port: BASTION.1,
+        user: "tunnel".to_owned(),
+        auth: SshAuth::Password(Secret::new("tunnel")),
+        host_key: host_key(BASTION.0, BASTION.1, limit)
+            .await
+            .expect("docker compose -f docker/compose.yml up -d --wait bastion")
+            .fingerprint,
+        connect_timeout: limit,
+    };
+
+    Arc::new(Tunnel::new(options).unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs docker compose pgssl and bastion"]
+async fn through_ssh_the_certificate_is_checked_against_the_server_name() {
+    let mut params = params(SslMode::VerifyFull, true);
+
+    params.host = "pgssl".to_owned();
+    params.port = 5432;
+    params.tunnel = Some(tunnel().await);
+
+    let client = open(&params).await;
+
+    assert!(client.info().ssl);
+
+    // Cancelling opens a connection of its own, which has to be encrypted and tunnelled too.
+    let canceller = client.canceller();
+    let cancel = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        canceller.cancel().await.unwrap();
+    };
+    let (result, ()) = tokio::join!(client.batch_execute("SELECT pg_sleep(30)"), cancel);
+
+    assert_eq!(code(result.map_err(Error::from)), "57014");
+
+    // The same server by a name its certificate doesn't have.
+    params.host = "pgadminweb-pgssl-1".to_owned();
+
+    let error = connect(&params).await.unwrap_err();
+
+    assert!(error.to_string().to_lowercase().contains("certificate"), "{error}");
 }

@@ -8,6 +8,8 @@
 #   pg18   127.0.0.1:5418   postgres / postgres
 #   pg19   127.0.0.1:5419   postgres / postgres
 #   pgssl  127.0.0.1:5420   PG 19 that only accepts TLS; CA in docker/certs/ca.crt, client cert user: certuser
+#   bastion 127.0.0.1:5422  SSH (tunnel / tunnel, or the keys in docker/ssh). It reaches the servers above by
+#                           their service names: pg17, pg18, pg19, pgssl, all on port 5432.
 name: pgadminweb
 
 x-postgres: &postgres
@@ -36,6 +38,18 @@ services:
         <<: *postgres
         image: postgres:19-alpine
         ports: ['127.0.0.1:5419:5432']
+
+    bastion:
+        build: ./bastion
+        ports: ['127.0.0.1:5422:22']
+        volumes:
+            - ./ssh:/keys
+        healthcheck:
+            # The keys are written before sshd starts, so a healthy bastion means the tests can read them.
+            test: ['CMD-SHELL', 'nc -z 127.0.0.1 22']
+            interval: 3s
+            timeout: 3s
+            retries: 20
 
     certs:
         image: alpine/openssl

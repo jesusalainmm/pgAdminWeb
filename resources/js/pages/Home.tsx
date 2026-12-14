@@ -1,6 +1,6 @@
 import { faPlus, faTrash } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import NewDatabaseDialog from '../components/server/NewDatabaseDialog';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
@@ -29,6 +29,7 @@ function localeOf(database: DatabaseEntry): string {
 }
 
 export default function Home({ server, databases, options }: Props) {
+    const via = usePage().props.connection?.via;
     const [filter, setFilter] = useState('');
     const [templates, setTemplates] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -58,7 +59,8 @@ export default function Home({ server, databases, options }: Props) {
                 subtitle={
                     <>
                         Sesión como <strong>{server.sessionUser}</strong> en la base <strong>{server.database}</strong>
-                        {server.isSuperuser && ' (superusuario)'}. Conexión {server.ssl ? 'cifrada' : 'sin cifrar'}.
+                        {server.isSuperuser && ' (superusuario)'}. Conexión{' '}
+                        {server.ssl ? 'cifrada' : via ? 'por túnel SSH, sin SSL' : 'sin cifrar'}.
                     </>
                 }
             >

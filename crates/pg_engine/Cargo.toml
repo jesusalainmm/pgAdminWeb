@@ -11,6 +11,17 @@ postgres-protocol = "0.6.13"
 deadpool = { version = "0.13.1", default-features = false, features = ["managed", "rt_tokio_1"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+# `ring` like the TLS side: the default `aws-lc-rs` needs a C toolchain to build on Windows.
+russh = { version = "0.66.1", default-features = false, features = [
+    "ring",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-ecdh",
+    "kex-mlkem",
+    "key-ecdsa",
+    "key-rsa",
+    "key-encryption",
+] }
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 thiserror = "2.0.21"

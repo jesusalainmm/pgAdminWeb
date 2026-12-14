@@ -43,8 +43,8 @@ pub async fn store(
         None => None,
     };
 
-    if !config.profile_host_allowed(request.host.trim()) {
-        return Ok(finish(false, "Este servidor no está permitido.".to_owned(), None, None));
+    if let Some((_, message)) = request.refused_host(&config) {
+        return Ok(finish(false, message.to_owned(), None, None));
     }
 
     let params = match request.spec(saved.as_ref()).params() {

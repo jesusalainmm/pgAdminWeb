@@ -56,8 +56,9 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            - name: Start PostgreSQL ${{ matrix.pg }}
-              run: docker compose -f docker/compose.yml up -d --wait pg${{ matrix.pg }}
+            # The bastion is what the SSH tunnel tests go through.
+            - name: Start PostgreSQL ${{ matrix.pg }} and the SSH bastion
+              run: docker compose -f docker/compose.yml up -d --wait pg${{ matrix.pg }} bastion
 
             # The dump tests need a pg_dump at least as new as the server; the runner's own is older.
             - name: Install the PostgreSQL 19 client programs
@@ -86,8 +87,8 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            - name: Start the TLS-only server
-              run: docker compose -f docker/compose.yml up -d --wait pgssl
+            - name: Start the TLS-only server and the SSH bastion
+              run: docker compose -f docker/compose.yml up -d --wait pgssl bastion
 
             - uses: dtolnay/rust-toolchain@stable
 

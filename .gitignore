@@ -20,3 +20,4 @@
 Thumbs.db
 /.claude/settings.local.json
 /docker/certs
+/docker/ssh

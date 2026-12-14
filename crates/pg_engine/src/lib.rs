@@ -26,6 +26,7 @@ pub mod server;
 pub mod sql;
 pub mod structure;
 mod tls;
+pub mod tunnel;
 mod version;
 
 pub use connect::{Canceller, Client, Notice, ServerInfo, connect};

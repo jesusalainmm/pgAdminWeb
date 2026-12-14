@@ -109,6 +109,11 @@ impl ActiveConnection {
         &self.info
     }
 
+    /// How this connection was made, tunnel included, for work that opens connections of its own.
+    pub fn params(&self) -> &ConnectionParams {
+        &self.params
+    }
+
     /// The login's own database, which is where the user lands.
     pub fn default_database(&self) -> &str {
         &self.params.dbname

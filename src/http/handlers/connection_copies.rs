@@ -27,6 +27,14 @@ pub async fn store(session: Session, Params(id): Params<i64>) -> laravel::Result
         search_path: original.search_path.clone(),
         statement_timeout_ms: original.statement_timeout_ms,
         read_only: original.read_only,
+        ssh_host: original.ssh_host.clone(),
+        ssh_port: original.ssh_port,
+        ssh_user: original.ssh_user.clone(),
+        ssh_auth: original.ssh_auth.clone(),
+        ssh_password: original.ssh_password.clone(),
+        ssh_key: original.ssh_key.clone(),
+        ssh_key_passphrase: original.ssh_key_passphrase.clone(),
+        ssh_host_key: original.ssh_host_key.clone(),
         ..
     })
     .await?;

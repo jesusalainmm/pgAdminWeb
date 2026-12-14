@@ -4,16 +4,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_postgres::config::SslMode as PgSslMode;
-use tokio_postgres::tls::MakeTlsConnect;
-use tokio_postgres::{AsyncMessage, CancelToken, Config, NoTls, Socket};
+use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
+use tokio_postgres::{AsyncMessage, CancelToken, Config, Connection, NoTls, Socket};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::error::{Error, Result};
 use crate::params::{ConnectionParams, SessionOptions, SslMode};
 use crate::secret::Secret;
 use crate::tls;
+use crate::tunnel::{SshStream, Tunnel};
 use crate::version::{Capabilities, ServerVersion, Support};
 
 /// What the server tells about itself and about the login, read once when a connection opens.
@@ -44,7 +46,16 @@ const SERVER_INFO_SQL: &str = "
 pub struct Client {
     inner: tokio_postgres::Client,
     tls: Option<MakeRustlsConnect>,
+    via: Option<Via>,
     info: Arc<ServerInfo>,
+}
+
+/// The way to the server of a connection that goes through SSH, which cancelling has to take too.
+#[derive(Clone)]
+struct Via {
+    tunnel: Arc<Tunnel>,
+    host: String,
+    port: u16,
 }
 
 impl Client {
@@ -62,6 +73,7 @@ impl Client {
         Canceller {
             token: self.inner.cancel_token(),
             tls: self.tls.clone(),
+            via: self.via.clone(),
         }
     }
 
@@ -95,13 +107,27 @@ impl Client {
 pub struct Canceller {
     token: CancelToken,
     tls: Option<MakeRustlsConnect>,
+    via: Option<Via>,
 }
 
 impl Canceller {
     pub async fn cancel(&self) -> Result<()> {
+        let Some(via) = &self.via else {
+            return match &self.tls {
+                Some(tls) => self.token.cancel_query(tls.clone()).await,
+                None => self.token.cancel_query(NoTls).await,
+            }
+            .map_err(Error::from);
+        };
+        let stream = via.tunnel.stream(&via.host, via.port).await?;
+
         match &self.tls {
-            Some(tls) => self.token.cancel_query(tls.clone()).await,
-            None => self.token.cancel_query(NoTls).await,
+            Some(tls) => {
+                let tls = over_tls(&mut tls.clone(), &via.host);
+
+                self.token.cancel_query_raw(stream, tls).await
+            }
+            None => self.token.cancel_query_raw(stream, NoTls).await,
         }
         .map_err(Error::from)
     }
@@ -172,11 +198,18 @@ async fn establish(params: &ConnectionParams, notices: Option<UnboundedSender<No
 async fn attempt(params: &ConnectionParams, mode: SslMode, notices: Option<UnboundedSender<Notice>>) -> Result<Client> {
     let config = pg_config(params, mode);
 
-    let (inner, tls) = if mode == SslMode::Disable {
-        (open(&config, NoTls, params, notices).await?, None)
-    } else {
-        let tls = tls::connector(&params.ssl)?;
-        (open(&config, tls.clone(), params, notices).await?, Some(tls))
+    let tls = (mode != SslMode::Disable)
+        .then(|| tls::connector(&params.ssl))
+        .transpose()?;
+    let inner = match (&params.tunnel, &tls) {
+        (None, None) => open(&config, NoTls, params, notices).await?,
+        (None, Some(tls)) => open(&config, tls.clone(), params, notices).await?,
+        (Some(tunnel), None) => open_through(tunnel, &config, NoTls, params, notices).await?,
+        (Some(tunnel), Some(tls)) => {
+            let stream_tls = over_tls(&mut tls.clone(), &params.host);
+
+            open_through(tunnel, &config, stream_tls, params, notices).await?
+        }
     };
 
     let info = server_info(&inner).await?;
@@ -185,8 +218,22 @@ async fn attempt(params: &ConnectionParams, mode: SslMode, notices: Option<Unbou
     Ok(Client {
         inner,
         tls,
+        via: params.tunnel.as_ref().map(|tunnel| Via {
+            tunnel: Arc::clone(tunnel),
+            host: params.host.clone(),
+            port: params.port,
+        }),
         info: Arc::new(info),
     })
+}
+
+/// The TLS of a connection over a stream of our own. The certificate is checked against the server's name, not
+/// against whatever carries the bytes.
+fn over_tls(tls: &mut MakeRustlsConnect, host: &str) -> <MakeRustlsConnect as MakeTlsConnect<SshStream>>::TlsConnect {
+    // It can't fail: a name TLS doesn't accept is reported when connecting.
+    let Ok(connector) = <MakeRustlsConnect as MakeTlsConnect<SshStream>>::make_tls_connect(tls, host);
+
+    connector
 }
 
 fn pg_config(params: &ConnectionParams, mode: SslMode) -> Config {
@@ -222,11 +269,46 @@ where
     // The config's connect_timeout covers the TCP connection only; this one covers TLS and login too...
     let connecting = tokio::time::timeout(params.connect_timeout, config.connect(tls));
 
-    let (client, mut connection) = match connecting.await {
+    let (client, connection) = match connecting.await {
         Ok(result) => result?,
         Err(_) => return Err(timed_out(params)),
     };
 
+    drive(connection, notices);
+
+    Ok(client)
+}
+
+/// `open` over a channel of the SSH tunnel, which has its own time limit for reaching the SSH server.
+async fn open_through<T>(
+    tunnel: &Tunnel,
+    config: &Config,
+    tls: T,
+    params: &ConnectionParams,
+    notices: Option<UnboundedSender<Notice>>,
+) -> Result<tokio_postgres::Client>
+where
+    T: TlsConnect<SshStream>,
+    T::Stream: Send + 'static,
+{
+    let stream = tunnel.stream(&params.host, params.port).await?;
+    let (client, connection) = match tokio::time::timeout(params.connect_timeout, config.connect_raw(stream, tls)).await
+    {
+        Ok(result) => result?,
+        Err(_) => return Err(timed_out(params)),
+    };
+
+    drive(connection, notices);
+
+    Ok(client)
+}
+
+/// Runs the half of the connection that talks to the server, until it closes.
+fn drive<S, T>(mut connection: Connection<S, T>, notices: Option<UnboundedSender<Notice>>)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     tokio::spawn(async move {
         // Polled by hand so that notices reach whoever wants them: a plain `await` only logs them.
         while let Some(message) = std::future::poll_fn(|context| connection.poll_message(context)).await {
@@ -250,8 +332,6 @@ where
             }
         }
     });
-
-    Ok(client)
 }
 
 fn timed_out(params: &ConnectionParams) -> Error {

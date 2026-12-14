@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use pg_engine::server::databases::{self, NewDatabase};
-use pg_engine::{Client, ConnectionParams, Error, connect};
+use pg_engine::{Client, ConnectionParams, Error, Secret, connect};
 
 pub struct TestServer {
     pub label: String,
@@ -42,6 +42,33 @@ pub fn certs(file: &str) -> String {
             path.display()
         )
     })
+}
+
+/// The SSH server of the compose file, which reaches the PostgreSQL servers by their service names.
+pub const BASTION: (&str, u16) = ("127.0.0.1", 5422);
+
+/// The name `server` has behind the bastion, told by the port the compose file publishes it on.
+pub fn service(server: &TestServer) -> &'static str {
+    match server.params.port {
+        5417 => "pg17",
+        5418 => "pg18",
+        5419 => "pg19",
+        port => panic!("the tunnel tests need a server of docker/compose.yml, and there is none on port {port}"),
+    }
+}
+
+/// A private key the bastion accepts, written by it when it starts.
+pub fn ssh_key(file: &str) -> Secret {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docker/ssh")
+        .join(file);
+
+    Secret::new(std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "{}: {error}; start it with docker compose -f docker/compose.yml up -d --wait bastion",
+            path.display()
+        )
+    }))
 }
 
 fn from_url(url: &str) -> TestServer {

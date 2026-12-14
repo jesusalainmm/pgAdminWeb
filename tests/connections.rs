@@ -296,6 +296,8 @@ async fn another_accounts_profile_is_not_found(app: Application) {
         ssl_mode: "prefer",
         connect_timeout: 5,
         read_only: false,
+        ssh_port: 22,
+        ssh_auth: "password",
         ..
     })
     .await

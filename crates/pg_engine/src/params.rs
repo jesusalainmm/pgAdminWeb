@@ -1,10 +1,12 @@
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::secret::Secret;
+use crate::tunnel::Tunnel;
 
 /// How a connection uses TLS. The names are libpq's `sslmode` values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -92,6 +94,9 @@ pub struct ConnectionParams {
     pub connect_timeout: Duration,
     pub application_name: String,
     pub session: SessionOptions,
+    /// With a tunnel, `host` and `port` are as the SSH server resolves them. Every copy of these settings shares
+    /// the one SSH session.
+    pub tunnel: Option<Arc<Tunnel>>,
 }
 
 impl ConnectionParams {
@@ -110,6 +115,7 @@ impl ConnectionParams {
             connect_timeout: Duration::from_secs(5),
             application_name: "PostgreAdmin".to_owned(),
             session: SessionOptions::default(),
+            tunnel: None,
         }
     }
 
@@ -158,11 +164,7 @@ impl ConnectionParams {
             return invalid("the host must be between 1 and 253 characters");
         }
 
-        if self
-            .host
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, ',' | '/' | '\\' | '@'))
-        {
+        if !host_is_valid(&self.host) {
             return invalid("the host has characters a host name can't have");
         }
 
@@ -188,6 +190,15 @@ impl ConnectionParams {
 
         Ok(())
     }
+}
+
+/// Whether `host` can be a host name or an address, with nothing that would read as other syntax.
+pub(crate) fn host_is_valid(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && !host
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, ',' | '/' | '\\' | '@'))
 }
 
 #[cfg(test)]

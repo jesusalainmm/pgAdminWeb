@@ -12,8 +12,9 @@ import {
 import { router, useHttp } from '@inertiajs/react';
 import clsx from 'clsx';
 import { useState, type FormEvent } from 'react';
-import { SSL_MODES, type ProfileSummary } from '../../types';
+import { SSL_MODES, type ProfileSummary, type SshAuth } from '../../types';
 import { Button, Field, inputClass } from '../ui/form';
+import SshFields from './SshFields';
 
 interface Props {
     /** The profile being edited, or null to create one. */
@@ -29,7 +30,20 @@ interface TestResult {
     elapsedMs: number;
 }
 
-const TABS = ['General', 'SSL', 'Avanzado'];
+const ADVANCED = ['connect_timeout', 'statement_timeout_ms', 'application_name', 'search_path'];
+
+/** The tab that holds the field, so that an error is never left on a tab nobody is looking at. */
+function tabOf(field: string): string {
+    if (field.startsWith('ssh')) {
+        return 'SSH';
+    }
+
+    if (field.startsWith('ssl')) {
+        return 'SSL';
+    }
+
+    return ADVANCED.includes(field) ? 'Avanzado' : 'General';
+}
 
 export default function ConnectionDialog({ profile, onClose }: Props) {
     const editing = profile !== null;
@@ -54,17 +68,37 @@ export default function ConnectionDialog({ profile, onClose }: Props) {
         search_path: profile?.searchPath ?? '',
         statement_timeout_ms: profile?.statementTimeoutMs ?? ('' as number | ''),
         read_only: profile?.readOnly ?? false,
+        ssh: (profile?.sshHost ?? null) !== null,
+        ssh_host: profile?.sshHost ?? '',
+        ssh_port: profile?.sshPort ?? 22,
+        ssh_user: profile?.sshUser ?? '',
+        ssh_auth: (profile?.sshAuth ?? 'password') as SshAuth,
+        ssh_password: '',
+        ssh_key: '',
+        ssh_key_passphrase: '',
+        ssh_host_key: profile?.sshHostKey ?? '',
     });
     const { data, setData } = http;
     const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     const [result, setResult] = useState<TestResult | null>(null);
+    const [tab, setTab] = useState(0);
     const errors: Record<string, string> = { ...(http.errors as Record<string, string>), ...saveErrors };
+    const tabs = ['General', ...(data.ssh ? ['SSH'] : []), 'SSL', 'Avanzado'];
+
+    const reveal = (received: Record<string, string>) => {
+        const wanted = Object.keys(received).map((field) => tabs.indexOf(tabOf(field)));
+
+        if (wanted.length > 0 && !wanted.includes(tab)) {
+            setTab(Math.max(wanted[0], 0));
+        }
+    };
 
     const test = () => {
         setResult(null);
         void http.post('/connection-tests', {
             onSuccess: (response) => setResult(response as TestResult),
+            onError: (received) => reveal(received as Record<string, string>),
             onHttpException: () =>
                 setResult({
                     ok: false,
@@ -83,7 +117,10 @@ export default function ConnectionDialog({ profile, onClose }: Props) {
         const options = {
             preserveScroll: true,
             onSuccess: onClose,
-            onError: (received: Record<string, string>) => setSaveErrors(received),
+            onError: (received: Record<string, string>) => {
+                setSaveErrors(received);
+                reveal(received);
+            },
             onFinish: () => setSaving(false),
         };
 
@@ -94,10 +131,12 @@ export default function ConnectionDialog({ profile, onClose }: Props) {
         }
     };
 
-    const set = <K extends keyof typeof data>(key: K, value: (typeof data)[K]) => {
+    const change = (changes: Partial<typeof data>) => {
         setSaveErrors({});
-        setData((current) => ({ ...current, [key]: value }));
+        setData((current) => ({ ...current, ...changes }));
     };
+
+    const set = <K extends keyof typeof data>(key: K, value: (typeof data)[K]) => change({ [key]: value });
 
     return (
         <Dialog open onClose={onClose} className="relative z-40">
@@ -109,11 +148,11 @@ export default function ConnectionDialog({ profile, onClose }: Props) {
                     </DialogTitle>
 
                     <form onSubmit={save}>
-                        <TabGroup>
+                        <TabGroup selectedIndex={tab} onChange={setTab}>
                             <TabList className="mb-4 flex gap-1 border-b border-gray-200 dark:border-gray-700">
-                                {TABS.map((tab) => (
+                                {tabs.map((name) => (
                                     <Tab
-                                        key={tab}
+                                        key={name}
                                         className={({ selected }) =>
                                             clsx(
                                                 '-mb-px border-b-2 px-4 py-2 text-sm focus:outline-none',
@@ -123,7 +162,12 @@ export default function ConnectionDialog({ profile, onClose }: Props) {
                                             )
                                         }
                                     >
-                                        {tab}
+                                        {name}
+                                        {Object.keys(errors).some((field) => tabOf(field) === name) && (
+                                            <span className="ml-1 text-red-600" aria-label="con errores">
+                                                •
+                                            </span>
+                                        )}
                                     </Tab>
                                 ))}
                             </TabList>
@@ -165,8 +209,26 @@ export default function ConnectionDialog({ profile, onClose }: Props) {
                                         />
                                     </Field>
 
+                                    <Field label="Método" htmlFor="method">
+                                        <select
+                                            id="method"
+                                            className={inputClass}
+                                            value={data.ssh ? 'ssh' : 'tcp'}
+                                            onChange={(e) => set('ssh', e.target.value === 'ssh')}
+                                        >
+                                            <option value="tcp">TCP/IP</option>
+                                            <option value="ssh">TCP/IP sobre SSH</option>
+                                        </select>
+                                    </Field>
+
                                     <div className="grid grid-cols-3 gap-4">
-                                        <Field label="Host" htmlFor="host" error={errors.host} className="col-span-2">
+                                        <Field
+                                            label="Host"
+                                            hint={data.ssh ? '(visto desde el servidor SSH)' : undefined}
+                                            htmlFor="host"
+                                            error={errors.host}
+                                            className="col-span-2"
+                                        >
                                             <input
                                                 id="host"
                                                 className={inputClass}
@@ -239,7 +301,20 @@ export default function ConnectionDialog({ profile, onClose }: Props) {
                                     </label>
                                 </TabPanel>
 
+                                {data.ssh && (
+                                    <TabPanel className="space-y-4">
+                                        <SshFields values={data} onChange={change} errors={errors} saved={profile} />
+                                    </TabPanel>
+                                )}
+
                                 <TabPanel className="space-y-4">
+                                    {data.ssh && (
+                                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                                            El túnel SSH ya cifra el tramo hasta el servidor SSH. El modo SSL protege
+                                            además el resto del camino, y el certificado se compara con el «Host» de
+                                            PostgreSQL.
+                                        </p>
+                                    )}
                                     <Field label="Modo SSL" htmlFor="ssl_mode" error={errors.ssl_mode}>
                                         <select
                                             id="ssl_mode"

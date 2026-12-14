@@ -51,6 +51,12 @@ export default function ConnectionChip() {
                     <dd className="break-all">
                         {connection.host}:{connection.port}
                     </dd>
+                    {connection.via && (
+                        <>
+                            <dt className="text-gray-500 dark:text-gray-400">Túnel SSH</dt>
+                            <dd className="break-all">{connection.via}</dd>
+                        </>
+                    )}
                     <dt className="text-gray-500 dark:text-gray-400">Usuario</dt>
                     <dd className="break-all">{connection.user}</dd>
                     <dt className="text-gray-500 dark:text-gray-400">Versión</dt>
@@ -58,7 +64,9 @@ export default function ConnectionChip() {
                     <dt className="text-gray-500 dark:text-gray-400">Conexión</dt>
                     <dd>
                         <FontAwesomeIcon icon={connection.ssl ? faLock : faLockOpen} className="mr-1" />
-                        {connection.ssl ? 'Cifrada (SSL/TLS)' : 'Sin cifrar'}
+                        {connection.ssl && 'Cifrada (SSL/TLS)'}
+                        {!connection.ssl &&
+                            (connection.via ? 'Sin SSL; cifrada solo hasta el servidor SSH' : 'Sin cifrar')}
                     </dd>
                     {connection.readOnly && (
                         <>

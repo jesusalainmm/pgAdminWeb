@@ -10,7 +10,11 @@ export interface ConnectionView {
     ssl: boolean;
     color: string | null;
     readOnly: boolean;
+    /** The SSH server the connection goes through, or null for a direct one. */
+    via: string | null;
 }
+
+export type SshAuth = 'password' | 'key';
 
 export interface ProfileSummary {
     id: number;
@@ -31,6 +35,13 @@ export interface ProfileSummary {
     searchPath: string | null;
     statementTimeoutMs: number | null;
     readOnly: boolean;
+    sshHost: string | null;
+    sshPort: number;
+    sshUser: string | null;
+    sshAuth: SshAuth;
+    sshHostKey: string | null;
+    hasSshPassword: boolean;
+    hasSshKey: boolean;
     lastVersion: string | null;
     lastConnectedAt: string | null;
 }

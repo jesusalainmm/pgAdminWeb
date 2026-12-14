@@ -14,6 +14,10 @@ pub enum Error {
     #[error(transparent)]
     Db(#[from] DbError),
 
+    /// The SSH tunnel the connection goes through failed.
+    #[error(transparent)]
+    Ssh(#[from] crate::tunnel::SshError),
+
     /// The caller sent something that cannot be valid, such as an empty or oversized identifier.
     #[error("{0}")]
     Invalid(String),

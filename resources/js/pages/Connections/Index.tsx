@@ -71,6 +71,7 @@ function Tile({
     title,
     subtitle,
     detail,
+    via,
     color,
     active,
     actions,
@@ -79,6 +80,8 @@ function Tile({
     title: string;
     subtitle: string;
     detail: string;
+    /** The SSH server the profile goes through. */
+    via?: string | null;
     color?: string | null;
     active: boolean;
     actions?: ReactNode;
@@ -93,7 +96,8 @@ function Tile({
                 <h2 className="font-semibold">{title}</h2>
                 {active && <span className="rounded bg-green-100 px-2 py-0.5 text-xs text-green-800">Activa</span>}
             </div>
-            <p className="text-sm text-gray-600 dark:text-gray-300">{subtitle}</p>
+            <p className="text-sm break-words text-gray-600 dark:text-gray-300">{subtitle}</p>
+            {via && <p className="text-xs break-words text-gray-500 dark:text-gray-400">vía SSH {via}</p>}
             <p className="mb-4 text-xs text-gray-400">{detail}</p>
             <div className="mt-auto flex items-center justify-between gap-2">
                 <Button onClick={onOpen} disabled={active} className="px-3 py-1.5">
@@ -169,6 +173,7 @@ export default function Index({ profiles, principal, active }: Props) {
                         title={profile.name}
                         subtitle={`${profile.username}@${profile.host}:${profile.port}`}
                         detail={profile.lastVersion ? `PostgreSQL ${profile.lastVersion}` : 'Sin conectar todavía'}
+                        via={profile.sshHost ? `${profile.sshUser}@${profile.sshHost}:${profile.sshPort}` : null}
                         color={profile.color}
                         active={active === `profile:${profile.id}`}
                         onOpen={() => open(profile)}
@@ -209,7 +214,7 @@ export default function Index({ profiles, principal, active }: Props) {
                     setRemoving(null);
                 }}
             >
-                Se eliminará «{removing?.name}» y su contraseña guardada. Los servidores no se tocan.
+                Se eliminará «{removing?.name}» y sus credenciales guardadas. Los servidores no se tocan.
             </ConfirmDialog>
         </div>
     );

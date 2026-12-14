@@ -1,12 +1,14 @@
+use std::time::Duration;
+
 use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::invalid;
+use laravel::validation::{InvalidInput, invalid};
 
 use crate::config::pgweb::Pgweb;
 use crate::connections::{self, Connections, Target};
-use crate::models::{ConnectionProfile, ConnectionSpec};
+use crate::models::{ConnectionProfile, ConnectionSpec, SshSpec};
 
 #[laravel::input(fills = ConnectionProfile)]
 #[validate(anyone)]
@@ -62,6 +64,34 @@ pub struct ProfileForm {
     pub statement_timeout_ms: Option<i32>,
     #[serde(default)]
     pub read_only: bool,
+    /// Whether the connection goes through SSH. The `ssh_` fields only count when it does.
+    #[fill(skip)]
+    #[serde(default)]
+    pub ssh: bool,
+    #[fill(skip)]
+    #[validate(max_length(253), label = "servidor SSH")]
+    pub ssh_host: Option<String>,
+    #[fill(skip)]
+    #[validate(min_value(1), max_value(65535), label = "puerto SSH")]
+    pub ssh_port: Option<i32>,
+    #[fill(skip)]
+    #[validate(max_length(128), label = "usuario SSH")]
+    pub ssh_user: Option<String>,
+    #[fill(skip)]
+    #[validate(one_of("password", "key"), label = "identificación SSH")]
+    pub ssh_auth: Option<String>,
+    #[fill(skip)]
+    #[validate(max_length(1024), label = "contraseña SSH")]
+    pub ssh_password: Option<String>,
+    #[fill(skip)]
+    #[validate(max_length(16384), label = "clave privada SSH")]
+    pub ssh_key: Option<String>,
+    #[fill(skip)]
+    #[validate(max_length(1024), label = "frase de paso")]
+    pub ssh_key_passphrase: Option<String>,
+    #[fill(skip)]
+    #[validate(max_length(64), label = "huella del servidor SSH")]
+    pub ssh_host_key: Option<String>,
 }
 
 impl ProfileForm {
@@ -94,13 +124,69 @@ impl ProfileForm {
             search_path: self.search_path.clone(),
             statement_timeout_ms: self.statement_timeout_ms,
             read_only: self.read_only,
+            ssh: self.ssh_spec(saved),
         }
+    }
+
+    fn ssh_spec(&self, saved: Option<&ConnectionProfile>) -> Option<SshSpec> {
+        if !self.ssh {
+            return None;
+        }
+
+        // A saved secret only ever goes to the server it was saved for, which that server's key identifies: another
+        // fingerprint means typing it again.
+        let saved = saved.filter(|profile| profile.ssh_host_key.is_some() && profile.ssh_host_key == self.ssh_host_key);
+        let auth = self.ssh_auth.clone().unwrap_or_else(|| "password".to_owned());
+        let (mut password, mut key, mut passphrase) = (None, None, None);
+
+        if auth == "key" {
+            let saved_key = saved.and_then(|profile| profile.ssh_key.as_deref());
+
+            // A new key comes with its own passphrase, or with none.
+            passphrase = self.ssh_key_passphrase.clone().or_else(|| {
+                saved
+                    .filter(|_| self.ssh_key.is_none())
+                    .and_then(|profile| profile.ssh_key_passphrase.as_deref().cloned())
+            });
+            key = self.ssh_key.clone().or_else(|| saved_key.cloned());
+        } else {
+            password = self
+                .ssh_password
+                .clone()
+                .or_else(|| saved.and_then(|profile| profile.ssh_password.as_deref().cloned()));
+        }
+
+        Some(SshSpec {
+            host: self.ssh_host.as_deref().map(str::trim).unwrap_or_default().to_owned(),
+            port: self.ssh_port.unwrap_or(22),
+            user: self.ssh_user.clone().unwrap_or_default(),
+            auth,
+            password,
+            key,
+            passphrase,
+            host_key: self.ssh_host_key.clone().unwrap_or_default(),
+        })
+    }
+
+    /// The field and the message when this installation doesn't allow connecting where the form says. Through SSH
+    /// the list applies to the SSH server: what lies behind it is that server's to decide.
+    pub fn refused_host(&self, config: &Pgweb) -> Option<(&'static str, &'static str)> {
+        let (field, host) = match &self.ssh_host {
+            Some(host) if self.ssh => ("ssh_host", host),
+            _ => ("host", &self.host),
+        };
+
+        (!config.profile_host_allowed(host.trim())).then_some((field, "Este servidor no está permitido."))
     }
 
     /// Fails the form when the server, the name or the settings can't be used. `saved` is the profile being edited, if any.
     pub async fn check(&self, config: &Pgweb, account: i64, saved: Option<&ConnectionProfile>) -> laravel::Result<()> {
-        if !config.profile_host_allowed(self.host.trim()) {
-            invalid!(host => "Este servidor no está permitido.");
+        if let Some((field, message)) = self.refused_host(config) {
+            let mut errors = InvalidInput::new();
+
+            errors.add(field, message);
+
+            return Err(errors.into());
         }
 
         if saved.is_none() && self.password.is_none() && !self.clear_password {
@@ -111,6 +197,10 @@ impl ProfileForm {
         let mut spec = self.spec(saved);
 
         spec.password.get_or_insert_with(String::new);
+
+        if let Some(ssh) = &spec.ssh {
+            check_ssh(ssh)?;
+        }
 
         if let Err(message) = spec.params() {
             invalid!(host => message);
@@ -128,6 +218,76 @@ impl ProfileForm {
 
         Ok(())
     }
+}
+
+/// The `ssh_` columns of a profile. They are always written together, so that nothing is left over from a tunnel
+/// that was turned off or from another way of logging in.
+struct TunnelColumns {
+    host: Option<String>,
+    port: i32,
+    user: Option<String>,
+    auth: String,
+    password: Option<String>,
+    key: Option<String>,
+    passphrase: Option<String>,
+    host_key: Option<String>,
+}
+
+impl TunnelColumns {
+    fn of(ssh: Option<SshSpec>) -> Self {
+        match ssh {
+            Some(ssh) => Self {
+                host: Some(ssh.host),
+                port: ssh.port,
+                user: Some(ssh.user),
+                auth: ssh.auth,
+                password: ssh.password,
+                key: ssh.key,
+                passphrase: ssh.passphrase,
+                host_key: Some(ssh.host_key),
+            },
+            None => Self {
+                host: None,
+                port: 22,
+                user: None,
+                auth: "password".to_owned(),
+                password: None,
+                key: None,
+                passphrase: None,
+                host_key: None,
+            },
+        }
+    }
+}
+
+/// What is missing from the tunnel, said on the field it belongs to.
+fn check_ssh(ssh: &SshSpec) -> laravel::Result<()> {
+    if ssh.host.is_empty() {
+        invalid!(ssh_host => "Escribe el servidor SSH.");
+    }
+
+    if ssh.user.is_empty() {
+        invalid!(ssh_user => "Escribe el usuario SSH.");
+    }
+
+    if ssh.host_key.is_empty() {
+        invalid!(ssh_host_key => "Lee la huella del servidor SSH y confirma que es la suya.");
+    }
+
+    if ssh.auth == "key" && ssh.key.is_none() {
+        invalid!(ssh_key => "Añade la clave privada SSH.");
+    }
+
+    if ssh.auth == "password" && ssh.password.is_none() {
+        invalid!(ssh_password => "Escribe la contraseña SSH.");
+    }
+
+    // What is left is the shape of the values, and the fingerprint is the one typed by hand that goes wrong.
+    if let Err(message) = ssh.tunnel(Duration::from_secs(1)) {
+        invalid!(ssh_host_key => message);
+    }
+
+    Ok(())
 }
 
 pub fn account(session: &Session) -> laravel::Result<i64> {
@@ -177,11 +337,21 @@ pub async fn store(
 
     form.check(&config, account, None).await?;
 
+    let tunnel = TunnelColumns::of(form.ssh_spec(None));
+
     create!(ConnectionProfile {
         account_id: account,
         password: form.password.clone(),
         ssl_key: form.ssl_key.clone(),
         dbname: form.database(),
+        ssh_host: tunnel.host,
+        ssh_port: tunnel.port,
+        ssh_user: tunnel.user,
+        ssh_auth: tunnel.auth,
+        ssh_password: tunnel.password,
+        ssh_key: tunnel.key,
+        ssh_key_passphrase: tunnel.passphrase,
+        ssh_host_key: tunnel.host_key,
         ..&form
     })
     .await?;
@@ -201,9 +371,20 @@ pub async fn update(
 
     form.check(&config, profile.account_id, Some(&profile)).await?;
 
-    update!(profile { ..&form }).await?;
+    // Before anything changes: what is reused depends on what the profile holds now.
+    let tunnel = TunnelColumns::of(form.ssh_spec(Some(&profile)));
+
     update!(profile {
-        dbname: form.database()
+        dbname: form.database(),
+        ssh_host: tunnel.host,
+        ssh_port: tunnel.port,
+        ssh_user: tunnel.user,
+        ssh_auth: tunnel.auth,
+        ssh_password: tunnel.password,
+        ssh_key: tunnel.key,
+        ssh_key_passphrase: tunnel.passphrase,
+        ssh_host_key: tunnel.host_key,
+        ..&form
     })
     .await?;
 

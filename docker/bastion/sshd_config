@@ -1,0 +1,17 @@
+Port 22
+PermitRootLogin no
+AllowUsers tunnel noforward
+PubkeyAuthentication yes
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+AllowTcpForwarding local
+AllowAgentForwarding no
+X11Forwarding no
+PermitTTY no
+# The tests log in many times at once and fail on purpose, which a real server rightly slows down.
+MaxStartups 100
+PerSourcePenalties no
+
+Match User noforward
+    AllowTcpForwarding no

@@ -17,6 +17,7 @@ use crate::error::{Error, Result};
 use crate::export::{Chunks, received};
 use crate::params::{ConnectionParams, SslMode};
 use crate::quoting::quote_ident;
+use crate::tunnel::Forward;
 
 const CHUNK: usize = 64 * 1024;
 /// The end of what the program says on failing, which is where it says why.
@@ -231,6 +232,11 @@ async fn run(
     script: bool,
 ) -> Result<Chunks> {
     let files = Files::write(params).map_err(|error| failed(&format!("no se pudo preparar: {error}")))?;
+    // The program can only dial TCP, so through a tunnel it needs a port of its own.
+    let forward = match &params.tunnel {
+        Some(tunnel) => Some(tunnel.forward(&params.host, params.port).await?),
+        None => None,
+    };
     let mut command = Command::new(path);
 
     for (name, _) in std::env::vars_os() {
@@ -245,7 +251,10 @@ async fn run(
     };
 
     command
-        .arg(format!("--dbname={}", files.conninfo(params, major)))
+        .arg(format!(
+            "--dbname={}",
+            files.conninfo(params, major, forward.as_ref().map(Forward::port))
+        ))
         .arg("--no-password")
         .arg("--encoding=UTF8")
         .args(arguments)
@@ -265,7 +274,7 @@ async fn run(
         // Read alongside the output: a program that fills this pipe would stop writing the other.
         let errors = tokio::spawn(tail(stderr));
         let outcome = tokio::select! {
-            outcome = copy(stdout, &sender, script) => outcome,
+            outcome = copy(stdout, &sender, script, forward) => outcome,
             // Nobody is taking the chunks any more: dropping the child kills it.
             () = sender.closed() => return,
         };
@@ -298,12 +307,22 @@ fn failed(reason: &str) -> Error {
     ))
 }
 
-async fn copy(mut output: impl AsyncRead + Unpin, sender: &Sender<Result<Bytes>>, script: bool) -> std::io::Result<()> {
+async fn copy(
+    mut output: impl AsyncRead + Unpin,
+    sender: &Sender<Result<Bytes>>,
+    script: bool,
+    mut forward: Option<Forward>,
+) -> std::io::Result<()> {
     let mut buffer = BytesMut::with_capacity(CHUNK);
     let mut endings = LineEndings::default();
 
     loop {
         let ended = output.read_buf(&mut buffer).await? == 0;
+
+        // A program that writes is already connected: the port can close, so nothing else gets to use it.
+        if !ended {
+            forward.take();
+        }
 
         // Nothing has been sent yet when a dump fails before writing: the failure is then the first thing to arrive.
         if buffer.len() >= CHUNK || (ended && !buffer.is_empty()) {
@@ -434,12 +453,13 @@ impl Files {
     }
 
     /// The connection as `--dbname` takes it, which keeps a database named `host=…` from being read as one.
-    fn conninfo(&self, params: &ConnectionParams, major: u32) -> String {
+    fn conninfo(&self, params: &ConnectionParams, major: u32, forwarded: Option<u16>) -> String {
         let quoted = |value: &str| format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"));
         let file = |name: &str| quoted(&self.folder.path().join(name).to_string_lossy());
         let mut parts = vec![
+            // With a forwarded port `host` still names the server, which is what its certificate is checked against.
             format!("host={}", quoted(&params.host)),
-            format!("port={}", params.port),
+            format!("port={}", forwarded.unwrap_or(params.port)),
             format!("user={}", quoted(&params.user)),
             format!("dbname={}", quoted(&params.dbname)),
             format!("sslmode={}", params.ssl.mode.as_str()),
@@ -469,6 +489,10 @@ impl Files {
 
         parts.push("gssencmode=disable".to_owned());
 
+        if forwarded.is_some() {
+            parts.push("hostaddr=127.0.0.1".to_owned());
+        }
+
         parts.join(" ")
     }
 }
@@ -484,7 +508,7 @@ mod tests {
         params.dbname = "host=evil.example dbname=x' sslmode=disable".to_owned();
 
         let files = Files::write(&params).unwrap();
-        let conninfo = files.conninfo(&params, 17);
+        let conninfo = files.conninfo(&params, 17, None);
 
         assert!(conninfo.contains(r"user='o\'brien'"), "{conninfo}");
         assert!(
@@ -495,6 +519,13 @@ mod tests {
             std::fs::read_to_string(files.passfile.as_ref().unwrap()).unwrap(),
             "*:*:*:*:a\\:b\\\\c\n"
         );
+        assert!(!conninfo.contains("hostaddr"), "{conninfo}");
+
+        // Through a tunnel the name is kept for the certificate and the address is this machine's.
+        let tunnelled = files.conninfo(&params, 17, Some(40123));
+
+        assert!(tunnelled.contains("host='db.local' port=40123 "), "{tunnelled}");
+        assert!(tunnelled.ends_with(" hostaddr=127.0.0.1"), "{tunnelled}");
     }
 
     #[test]

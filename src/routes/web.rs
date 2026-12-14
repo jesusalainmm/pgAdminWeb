@@ -9,7 +9,7 @@ use crate::http::handlers::{
     relation_references, relation_rows, relation_search, relation_sql, relations, roles, schema_ddl, schema_operations,
     schema_privileges, schema_relations, schema_sql, schema_tables, schema_truncations, schemas, sessions, settings,
     settings_reload, sql_bookmarks, sql_cancellations, sql_changes, sql_completions, sql_explanations, sql_history,
-    sql_runs, sql_sessions, tablespaces, tree_databases, tree_objects, tree_schemas,
+    sql_runs, sql_sessions, ssh_host_keys, tablespaces, tree_databases, tree_objects, tree_schemas,
 };
 use crate::http::handlers::{
     database_exports, database_imports, downloads, exports, imports, relation_exports, relation_imports,
@@ -363,6 +363,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/connections/{id}", connections::destroy);
             route.post("/connections/{id}/copy", connection_copies::store);
             route.post("/connection-tests", connection_tests::store);
+            route.post("/ssh-host-keys", ssh_host_keys::store);
             route.post("/active-connection", active_connection::store);
         });
     });

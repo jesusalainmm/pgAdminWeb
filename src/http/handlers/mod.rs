@@ -67,6 +67,7 @@ pub mod sql_exports;
 pub mod sql_history;
 pub mod sql_runs;
 pub mod sql_sessions;
+pub mod ssh_host_keys;
 pub mod subscriptions;
 pub mod tablespaces;
 pub mod tree_databases;
